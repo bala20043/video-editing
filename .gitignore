@@ -1,0 +1,18 @@
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Dependencies and build output (not used in Phase 1)
+node_modules/
+dist/
+build/
+
+# Local media and project data
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.wav
+*.mp3
+projects/

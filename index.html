@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101211">
+  <meta name="description" content="A professional workspace for planning AI-assisted video edits.">
+  <title>AI Video Editor — Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <a class="brand" href="#workspace" aria-label="AI Video Editor home"><span class="brand-mark">◈</span><span class="brand-name">frame<span>lab</span></span></a>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-nav="Editor"><span class="nav-icon">▣</span>Editor</button>
+        <button class="nav-item" data-nav="Media Library"><span class="nav-icon">▤</span>Media Library</button>
+        <button class="nav-item" data-nav="Style Profiles"><span class="nav-icon">✳</span>Style Profiles</button>
+      </nav>
+      <div class="side-label projects-label">PROJECTS <button class="tiny-add" title="New project" aria-label="New project">+</button></div>
+      <button class="project-link active-project"><span class="project-dot"></span>Untitled project <span class="more">···</span></button>
+      <div class="sidebar-bottom">
+        <div class="local-card"><span class="status-dot"></span><div><strong>Local workspace</strong><small>Files stay on this device</small></div></div>
+        <button class="nav-item settings" data-nav="Settings"><span class="nav-icon">⚙</span>Settings</button>
+        <div class="user-chip"><span class="avatar">A</span><div><strong>Alex Morgan</strong><small>Creator workspace</small></div><span class="more">···</span></div>
+      </div>
+    </aside>
+
+    <main class="main-area" id="workspace">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
+        <div class="breadcrumbs"><span>Projects</span><span class="crumb-sep">/</span><strong>Untitled project</strong><span class="saved"><i></i> Saved locally</span></div>
+        <div class="top-actions"><button class="icon-button help-button" title="Help">? <span>Help</span></button><button class="button export-top" id="exportTop">↗ <span>Export</span></button></div>
+      </header>
+      <div class="page-content">
+        <section class="intro-row">
+          <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR CREATIVE WORKSPACE</div><h1>Make something <em>amazing.</em></h1><p>Build your edit manually or let AI learn a style from your references.</p></div>
+          <div class="mode-switch" role="group" aria-label="Editing mode"><button class="mode-button selected" data-mode="ai"><span>✦</span> AI Auto Edit</button><button class="mode-button" data-mode="manual"><span>▤</span> Manual Edit</button></div>
+        </section>
+
+        <div class="workspace-grid">
+          <section class="panel refs-panel">
+            <div class="panel-heading"><div><div class="section-kicker">01 — STYLE INPUT</div><h2>Teach your editing style</h2><p>Add up to five reels that show the look you want.</p></div><span class="count-pill" id="referenceCount">0 <span>/ 5</span></span></div>
+            <div class="reference-grid" id="referenceGrid"></div>
+            <div class="panel-footer"><span class="subtle-note"><span class="mini-info">i</span> MP4, MOV or WebM · Up to 5 videos</span><button class="button button-primary" id="analyseButton">✦ &nbsp;Analyse style <span class="button-arrow">→</span></button></div>
+          </section>
+
+          <section class="panel raw-panel">
+            <div class="panel-heading"><div><div class="section-kicker">02 — SOURCE MEDIA</div><h2>Bring in your raw clips</h2><p>Your footage for this project.</p></div><button class="button button-quiet" id="addClipsButton">＋ Add clips</button></div>
+            <input type="file" id="rawInput" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,.mp4,.mov,.mkv,.webm" multiple hidden aria-label="Upload raw video clips">
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose or drop raw video files"><div class="upload-icon">↥</div><strong>Drop your clips here</strong><span>or <button type="button" class="text-button" id="browseButton">browse files</button> · MP4, MOV, MKV, WebM</span></div>
+            <div class="clip-list-head"><span>PROJECT MEDIA</span><span id="rawCount">0 clips</span></div>
+            <div class="clip-list" id="clipList"><div class="media-empty">Your imported clips will appear here.</div></div>
+          </section>
+
+          <section class="panel preview-panel">
+            <div class="panel-heading preview-heading"><div><div class="section-kicker">CANVAS</div><h2>Preview</h2></div><span class="preview-format">9:16 <span>⌄</span></span></div>
+            <div class="preview-stage" id="previewStage"><div class="preview-empty"><div class="preview-play">▶</div><strong>Your story starts here</strong><span>Import a clip to see it in the preview</span></div><video id="videoPreview" controls playsinline preload="metadata" hidden></video><div class="preview-corner">PREVIEW</div></div>
+            <div class="preview-toolbar"><span id="previewFilename">No clip selected</span><div><button class="square-tool" id="previewFit" title="Fit preview">⛶</button><button class="square-tool" id="previewMute" title="Mute preview">◖</button></div></div>
+          </section>
+
+          <section class="panel assistant-panel">
+            <div class="panel-heading"><div><div class="section-kicker">03 — CREATIVE DIRECTION</div><h2>Editing Assistant <span class="phase-tag">PHASE 4</span></h2><p>Describe the result you want to create.</p></div><span class="assistant-spark">✦</span></div>
+            <label class="sr-only" for="promptInput">Describe the edit you want</label><textarea id="promptInput" placeholder="e.g. Create a fast-paced reel with bold, animated subtitles…" maxlength="1200"></textarea>
+            <div class="prompt-suggestions"><span>TRY</span><button data-prompt="Make this video cinematic">Cinematic</button><button data-prompt="Create a fast-paced Instagram reel">Fast-paced reel</button><button data-prompt="Add animated subtitles">Animated subtitles</button></div>
+            <div class="assistant-bottom"><span class="phase-note"><span class="status-dot muted-dot"></span> AI editing arrives in Phase 4</span><button class="button button-primary" id="generateButton">✦ &nbsp;Generate edit</button></div>
+          </section>
+
+          <section class="panel profile-panel">
+            <div class="panel-heading"><div><div class="section-kicker">STYLE PROFILE</div><h2>Your visual language</h2></div><span class="profile-icon">◉</span></div>
+            <div class="profile-empty"><span class="profile-orbit">✳</span><strong>No style profile yet</strong><span>Your references will shape a reusable style profile.</span><span class="not-analysed"><i></i> Analysis not completed</span></div>
+            <div class="profile-properties"><span>FONTS</span><span>COLOURS</span><span>CAPTIONS</span><span>SAFE ZONES</span><span>PIP</span><span>PACING</span><span>SOUND</span><span>TRANSITIONS</span></div>
+          </section>
+        </div>
+
+        <section class="panel timeline-panel" id="timelinePanel">
+          <div class="timeline-top"><div><div class="section-kicker">04 — MANUAL EDITOR</div><h2>Timeline <span class="phase-tag">FOUNDATION</span></h2></div><div class="timeline-tools"><button class="timeline-tool" data-action="split" title="Split selected clip">✂ <span>Split</span></button><button class="timeline-tool" data-action="trim" title="Trim selected clip">◧ <span>Trim</span></button><button class="timeline-tool" data-action="duplicate" title="Duplicate selected clip">▣ <span>Duplicate</span></button><button class="timeline-tool danger-tool" data-action="delete" title="Remove selected clip">⌫ <span>Delete</span></button><span class="tool-divider"></span><button class="zoom-button" id="zoomOut" title="Zoom out">−</button><div class="zoom-track"><span id="zoomLevel"></span></div><button class="zoom-button" id="zoomIn" title="Zoom in">+</button><span class="zoom-label" id="zoomLabel">100%</span></div></div>
+          <div class="timeline-body"><div class="track-labels"><div class="ruler-spacer">TRACKS</div><div class="track-label video-label"><i>V1</i> Main video</div><div class="track-label video-label"><i>V2</i> Overlay video</div><div class="track-label video-label"><i>V3</i> Additional video</div><div class="track-label audio-label"><i>A1</i> Main audio</div><div class="track-label audio-label"><i>A2</i> Background music</div><div class="track-label audio-label"><i>A3</i> Sound effects</div><div class="track-label text-label"><i>T1</i> Captions</div><div class="track-label text-label"><i>T2</i> Titles</div></div>
+            <div class="timeline-scroll" id="timelineScroll"><div class="timeline-content" id="timelineContent"><div class="ruler"><span>00:00</span><span>00:05</span><span>00:10</span><span>00:15</span><span>00:20</span><span>00:25</span><span>00:30</span></div><div class="track-lane main-lane" data-track="V1"><div class="lane-empty">Drop a clip here to start your edit</div></div><div class="track-lane" data-track="V2"><span class="lane-placeholder">Overlay video</span></div><div class="track-lane" data-track="V3"><span class="lane-placeholder">Additional video</span></div><div class="track-lane audio-lane" data-track="A1"><span class="lane-placeholder">Main audio</span></div><div class="track-lane audio-lane" data-track="A2"><span class="lane-placeholder">Background music</span></div><div class="track-lane audio-lane" data-track="A3"><span class="lane-placeholder">Sound effects</span></div><div class="track-lane text-lane" data-track="T1"><span class="lane-placeholder">Captions</span></div><div class="track-lane text-lane" data-track="T2"><span class="lane-placeholder">Titles</span></div><div class="playhead" id="playhead"><span></span></div></div></div></div>
+          <div class="timeline-footer"><span><span class="legend-dot"></span> Select a media clip to add it to the timeline</span><span>Editing interactions are a UI prototype · Phase 5</span></div>
+        </section>
+        <footer class="app-footer"><span>FRAME<span>LAB</span> <i>·</i> LOCAL CREATIVE TOOLS</span><span>Phase 1 · Frontend prototype</span></footer>
+      </div>
+    </main>
+  </div>
+  <div class="toast-region" id="toastRegion" role="status" aria-live="polite"></div>
+  <dialog class="export-dialog" id="exportDialog"><form method="dialog"><div class="dialog-head"><div><div class="section-kicker">DELIVERY</div><h2>Export settings</h2></div><button class="close-dialog" aria-label="Close">×</button></div><p class="dialog-copy">Choose your intended output settings. Rendering will be connected in a later phase.</p><div class="settings-grid"><label>Resolution<select><option>1080p</option><option>720p</option><option>1440p</option><option>4K</option></select></label><label>Aspect ratio<select><option>9:16</option><option>16:9</option><option>1:1</option></select></label><label>Frame rate<select><option>30 FPS</option><option>24 FPS</option><option>60 FPS</option></select></label><label>Format<select><option>MP4</option><option>MOV</option><option>WebM</option></select></label></div><div class="export-status"><span class="status-dot muted-dot"></span> Export is not connected yet</div><button type="button" class="button button-primary dialog-export" id="dialogExport">Export unavailable</button></form></dialog>
+</body>
+</html>
