@@ -338,6 +338,7 @@
       const index = timelineItems.findIndex(item => item.id === selectedItem.id);
       if (index >= 0) timelineItems.splice(index, 1);
       selectedTimelineId = null;
+      // Timeline deletion owns only this instance. Keep source selection, preview and its URL intact.
       renderTimeline();
       showToast('Timeline instance removed', 'The source clip remains in Project Media and can be added again.'); return;
     }
