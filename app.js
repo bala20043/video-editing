@@ -361,7 +361,14 @@
   $('#helpButton').addEventListener('click', () => showToast('FrameLab help', 'Use Project Media to import clips. Select a clip to preview it and add its source to the timeline.'));
   $('#newProjectButton').addEventListener('click', () => showToast('Project creation is coming soon', 'This Phase 1 workspace supports the current Untitled project only.'));
   $('#currentProjectButton').addEventListener('click', () => showToast('Current project', 'Project switching and persistent project folders are planned for Phase 2.'));
-  $('#previewMute').addEventListener('click', event => { preview.muted = !preview.muted; event.currentTarget.textContent = preview.muted ? '◖' : '◗'; event.currentTarget.title = preview.muted ? 'Unmute preview' : 'Mute preview'; });
+  $('#previewMute').addEventListener('click', event => {
+    preview.muted = !preview.muted;
+    const button = event.currentTarget;
+    button.textContent = preview.muted ? 'U' : 'M';
+    button.title = preview.muted ? 'Unmute preview' : 'Mute preview';
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-pressed', String(preview.muted));
+  });
   preview.addEventListener('error', () => {
     if (selectedClipId) showToast('Video preview unavailable', 'This browser could not decode the selected clip. The source remains in Project Media.', 'error');
   });
