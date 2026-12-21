@@ -18,29 +18,30 @@
       <a class="brand" href="#workspace" aria-label="AI Video Editor home"><span class="brand-mark">◈</span><span class="brand-name">frame<span>lab</span></span></a>
       <div class="side-label">WORKSPACE</div>
       <nav class="nav-list">
-        <button class="nav-item active" data-nav="Editor"><span class="nav-icon">▣</span>Editor</button>
-        <button class="nav-item" data-nav="Media Library"><span class="nav-icon">▤</span>Media Library</button>
-        <button class="nav-item" data-nav="Style Profiles"><span class="nav-icon">✳</span>Style Profiles</button>
+        <button class="nav-item active" data-nav="Editor" aria-current="page"><span class="nav-icon" aria-hidden="true">▣</span>Editor</button>
+        <button class="nav-item" data-nav="Media Library"><span class="nav-icon" aria-hidden="true">▤</span>Media Library</button>
+        <button class="nav-item" data-nav="Style Profiles"><span class="nav-icon" aria-hidden="true">✳</span>Style Profiles</button>
       </nav>
-      <div class="side-label projects-label">PROJECTS <button class="tiny-add" title="New project" aria-label="New project">+</button></div>
-      <button class="project-link active-project"><span class="project-dot"></span>Untitled project <span class="more">···</span></button>
+      <div class="side-label projects-label">PROJECTS <button class="tiny-add" id="newProjectButton" title="New project" aria-label="New project">+</button></div>
+      <button class="project-link active-project" id="currentProjectButton"><span class="project-dot" aria-hidden="true"></span>Untitled project <span class="more" aria-hidden="true">···</span></button>
       <div class="sidebar-bottom">
         <div class="local-card"><span class="status-dot"></span><div><strong>Local workspace</strong><small>Files stay on this device</small></div></div>
-        <button class="nav-item settings" data-nav="Settings"><span class="nav-icon">⚙</span>Settings</button>
+        <button class="nav-item settings" data-nav="Settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</button>
         <div class="user-chip"><span class="avatar">A</span><div><strong>Alex Morgan</strong><small>Creator workspace</small></div><span class="more">···</span></div>
       </div>
     </aside>
 
     <main class="main-area" id="workspace">
       <header class="topbar">
-        <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
-        <div class="breadcrumbs"><span>Projects</span><span class="crumb-sep">/</span><strong>Untitled project</strong><span class="saved"><i></i> Saved locally</span></div>
-        <div class="top-actions"><button class="icon-button help-button" title="Help">? <span>Help</span></button><button class="button export-top" id="exportTop">↗ <span>Export</span></button></div>
+        <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
+        <div class="breadcrumbs"><span>Projects</span><span class="crumb-sep">/</span><strong>Untitled project</strong><span class="saved"><i></i> Session only</span></div>
+        <div class="top-actions"><button class="icon-button help-button" id="helpButton" title="Help">? <span>Help</span></button><button class="button export-top" id="exportTop">↗ <span>Export</span></button></div>
       </header>
       <div class="page-content">
+        <div class="coming-soon-banner" id="navNotice" role="status" hidden><strong id="navNoticeTitle"></strong><span id="navNoticeText"></span></div>
         <section class="intro-row">
           <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR CREATIVE WORKSPACE</div><h1>Make something <em>amazing.</em></h1><p>Build your edit manually or let AI learn a style from your references.</p></div>
-          <div class="mode-switch" role="group" aria-label="Editing mode"><button class="mode-button selected" data-mode="ai"><span>✦</span> AI Auto Edit</button><button class="mode-button" data-mode="manual"><span>▤</span> Manual Edit</button></div>
+          <div class="mode-switch" role="group" aria-label="Editing mode"><button class="mode-button selected" data-mode="ai" aria-pressed="true"><span aria-hidden="true">✦</span> AI Auto Edit</button><button class="mode-button" data-mode="manual" aria-pressed="false"><span aria-hidden="true">▤</span> Manual Edit</button></div>
         </section>
 
         <div class="workspace-grid">
@@ -53,13 +54,13 @@
           <section class="panel raw-panel">
             <div class="panel-heading"><div><div class="section-kicker">02 — SOURCE MEDIA</div><h2>Bring in your raw clips</h2><p>Your footage for this project.</p></div><button class="button button-quiet" id="addClipsButton">＋ Add clips</button></div>
             <input type="file" id="rawInput" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,.mp4,.mov,.mkv,.webm" multiple hidden aria-label="Upload raw video clips">
-            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose or drop raw video files"><div class="upload-icon">↥</div><strong>Drop your clips here</strong><span>or <button type="button" class="text-button" id="browseButton">browse files</button> · MP4, MOV, MKV, WebM</span></div>
+            <div class="dropzone" id="dropzone" role="group" aria-label="Choose or drop raw video files"><div class="upload-icon" aria-hidden="true">↥</div><strong>Drop your clips here</strong><span>or <button type="button" class="text-button" id="browseButton">browse files</button> · MP4, MOV, MKV, WebM</span></div>
             <div class="clip-list-head"><span>PROJECT MEDIA</span><span id="rawCount">0 clips</span></div>
             <div class="clip-list" id="clipList"><div class="media-empty">Your imported clips will appear here.</div></div>
           </section>
 
           <section class="panel preview-panel">
-            <div class="panel-heading preview-heading"><div><div class="section-kicker">CANVAS</div><h2>Preview</h2></div><span class="preview-format">9:16 <span>⌄</span></span></div>
+            <div class="panel-heading preview-heading"><div><div class="section-kicker">CANVAS</div><h2>Preview</h2></div><span class="preview-format" aria-label="Preview aspect ratio 9 by 16">9:16</span></div>
             <div class="preview-stage" id="previewStage"><div class="preview-empty"><div class="preview-play">▶</div><strong>Your story starts here</strong><span>Import a clip to see it in the preview</span></div><video id="videoPreview" controls playsinline preload="metadata" hidden></video><div class="preview-corner">PREVIEW</div></div>
             <div class="preview-toolbar"><span id="previewFilename">No clip selected</span><div><button class="square-tool" id="previewFit" title="Fit preview">⛶</button><button class="square-tool" id="previewMute" title="Mute preview">◖</button></div></div>
           </section>

@@ -8,6 +8,7 @@
   const clips = [];
   const urls = new Set();
   const referenceUrls = new Map();
+  const timelineItems = [];
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const grid = $('#referenceGrid');
@@ -15,8 +16,8 @@
   const preview = $('#videoPreview');
   const toastRegion = $('#toastRegion');
   let selectedClipId = null;
+  let selectedTimelineId = null;
   let zoom = 100;
-  let toastTimer;
 
   function showToast(message, detail = '', type = '') {
     const toast = document.createElement('div');
@@ -39,14 +40,14 @@
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
-  function videoDuration(file) {
-    const url = URL.createObjectURL(file);
+  function videoDuration(clip) {
+    const url = URL.createObjectURL(clip.file);
     urls.add(url);
     const probe = document.createElement('video');
     probe.preload = 'metadata';
     probe.src = url;
     probe.onloadedmetadata = () => {
-      file._duration = Number.isFinite(probe.duration) ? `${Math.floor(probe.duration / 60)}:${String(Math.floor(probe.duration % 60)).padStart(2, '0')}` : 'Duration unavailable';
+      clip.duration = Number.isFinite(probe.duration) ? `${Math.floor(probe.duration / 60)}:${String(Math.floor(probe.duration % 60)).padStart(2, '0')}` : 'Duration unavailable';
       URL.revokeObjectURL(url);
       urls.delete(url);
       renderClips();
@@ -66,9 +67,7 @@
     refs.forEach((file, index) => {
       const slot = document.createElement('div');
       slot.className = `ref-slot${file ? ' filled' : ''}`;
-      slot.setAttribute('role', 'button');
-      slot.tabIndex = 0;
-      slot.setAttribute('aria-label', file ? `Reference ${index + 1}: ${file.name}. Click to replace.` : `Add reference video ${index + 1}`);
+      slot.setAttribute('role', 'group');
       const input = document.createElement('input');
       input.type = 'file';
       input.multiple = true;
@@ -94,6 +93,11 @@
         renderReferences();
       });
       slot.append(input);
+      const openButton = document.createElement('button');
+      openButton.type = 'button';
+      openButton.className = 'ref-open';
+      openButton.setAttribute('aria-label', file ? `Replace reference ${index + 1}: ${file.name}` : `Add reference video ${index + 1}`);
+      openButton.addEventListener('click', () => input.click());
       const indexTag = document.createElement('span');
       indexTag.className = 'ref-index';
       indexTag.textContent = `R${String(index + 1).padStart(2, '0')}`;
@@ -106,11 +110,12 @@
         video.muted = true;
         video.playsInline = true;
         video.preload = 'metadata';
-        slot.append(video);
+        video.addEventListener('error', () => showToast('Reference preview unavailable', 'The selected file could not be decoded as a video by this browser.', 'error'), { once: true });
+        openButton.append(video);
         const filename = document.createElement('span');
         filename.className = 'ref-file';
         filename.textContent = file.name;
-        slot.append(filename);
+        openButton.append(filename);
         const remove = document.createElement('button');
         remove.type = 'button'; remove.className = 'ref-remove'; remove.textContent = '×';
         remove.setAttribute('aria-label', `Remove reference ${index + 1}`);
@@ -120,10 +125,9 @@
         const empty = document.createElement('span');
         empty.className = 'ref-empty';
         empty.innerHTML = '<b>＋</b><span>Add reel</span><small>Click to upload</small>';
-        slot.append(empty);
+        openButton.append(empty);
       }
-      slot.addEventListener('click', event => { if (event.target === input || event.target.closest('.ref-remove')) return; input.click(); });
-      slot.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); input.click(); } });
+      slot.append(openButton);
       grid.append(slot);
     });
     const count = refs.filter(Boolean).length;
@@ -139,9 +143,9 @@
       if (!RAW_TYPES.has(extension(file))) { rejected++; continue; }
       const duplicate = clips.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified);
       if (duplicate) continue;
-      const clip = { id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`, file, url: createObjectURL(file) };
+      const clip = { id: makeId(), file, url: createObjectURL(file), duration: null };
       clips.push(clip);
-      videoDuration(file);
+      videoDuration(clip);
       added++;
     }
     renderClips();
@@ -159,18 +163,21 @@
     clips.forEach(clip => {
       const row = document.createElement('div');
       row.className = `clip-row${clip.id === selectedClipId ? ' selected' : ''}`;
-      row.tabIndex = 0; row.setAttribute('role', 'button'); row.setAttribute('aria-label', `Preview ${clip.file.name}`);
+      const openButton = document.createElement('button');
+      openButton.type = 'button'; openButton.className = 'clip-open';
+      openButton.setAttribute('aria-label', `Preview ${clip.file.name}`);
+      openButton.setAttribute('aria-pressed', String(clip.id === selectedClipId));
       const thumb = document.createElement('video'); thumb.className = 'clip-thumb'; thumb.src = clip.url; thumb.muted = true; thumb.preload = 'metadata';
       const meta = document.createElement('div'); meta.className = 'clip-meta';
       const name = document.createElement('strong'); name.textContent = clip.file.name;
-      const info = document.createElement('small'); info.textContent = `${formatSize(clip.file.size)} · ${clip.file._duration || extension(clip.file).toUpperCase()}`;
+      const info = document.createElement('small'); info.textContent = `${formatSize(clip.file.size)} · ${clip.duration || extension(clip.file).toUpperCase()}`;
       meta.append(name, info);
       const action = document.createElement('span'); action.className = 'clip-select'; action.textContent = clip.id === selectedClipId ? 'PREVIEWING' : 'PREVIEW';
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'clip-remove'; remove.textContent = '×'; remove.title = 'Remove clip'; remove.setAttribute('aria-label', `Remove ${clip.file.name}`);
       remove.addEventListener('click', event => { event.stopPropagation(); removeClip(clip.id); });
-      row.append(thumb, meta, action, remove);
-      row.addEventListener('click', () => selectClip(clip.id));
-      row.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectClip(clip.id); } });
+      openButton.append(thumb, meta, action);
+      row.append(openButton, remove);
+      openButton.addEventListener('click', () => selectClip(clip.id));
       list.append(row);
     });
   }
@@ -179,12 +186,16 @@
     const clip = clips.find(item => item.id === id);
     if (!clip) return;
     selectedClipId = id;
+    setPreviewClip(clip);
+    renderClips();
+    addTimelineClip(clip);
+  }
+
+  function setPreviewClip(clip) {
     preview.src = clip.url;
     preview.hidden = false;
     $('.preview-empty').hidden = true;
     $('#previewFilename').textContent = clip.file.name;
-    renderClips();
-    addTimelineClip(clip);
   }
 
   function removeClip(id) {
@@ -194,41 +205,69 @@
     if (selectedClipId === id) {
       selectedClipId = null; preview.pause(); preview.removeAttribute('src'); preview.load(); preview.hidden = true;
       $('.preview-empty').hidden = false; $('#previewFilename').textContent = 'No clip selected';
-      const timelineClip = $(`[data-clip-id="${CSS.escape(id)}"]`); timelineClip?.remove(); updateTimelineEmpty();
+    }
+    const removedTimelineItems = timelineItems.filter(item => item.sourceId === id);
+    if (removedTimelineItems.some(item => item.id === selectedTimelineId)) selectedTimelineId = null;
+    for (let itemIndex = timelineItems.length - 1; itemIndex >= 0; itemIndex--) {
+      if (timelineItems[itemIndex].sourceId === id) timelineItems.splice(itemIndex, 1);
     }
     URL.revokeObjectURL(clip.url); urls.delete(clip.url);
     renderClips();
+    renderTimeline();
     showToast('Clip removed from this workspace');
   }
 
   function addTimelineClip(clip) {
-    const lane = $('.main-lane');
-    const existing = $(`[data-clip-id="${CSS.escape(clip.id)}"]`);
-    $$('.timeline-clip').forEach(item => item.classList.remove('selected'));
-    if (existing) { existing.classList.add('selected'); return; }
-    $('.lane-empty', lane)?.remove();
-    const block = document.createElement('button');
-    block.type = 'button'; block.className = 'timeline-clip selected'; block.dataset.clipId = clip.id;
-    block.textContent = clip.file.name;
-    block.style.left = `${8 + $$('.timeline-clip', lane).length * 140}px`;
-    block.addEventListener('click', () => { $$('.timeline-clip').forEach(item => item.classList.remove('selected')); block.classList.add('selected'); selectedClipId = clip.id; renderClips(); });
-    lane.append(block);
-  }
-  function updateTimelineEmpty() {
-    const lane = $('.main-lane');
-    if (!$$('.timeline-clip', lane).length) {
-      const empty = document.createElement('span'); empty.className = 'lane-empty'; empty.textContent = 'Drop a clip here to start your edit'; lane.append(empty);
+    let item = timelineItems.find(entry => entry.sourceId === clip.id && entry.kind === 'source');
+    if (!item) {
+      item = { id: makeId(), sourceId: clip.id, kind: 'source' };
+      timelineItems.push(item);
     }
+    selectedTimelineId = item.id;
+    renderTimeline();
   }
-  function selectedTimelineBlock() { return $('.timeline-clip.selected'); }
-
+  function makeId() {
+    return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+  function renderTimeline() {
+    const lane = $('.main-lane');
+    $$('.timeline-clip', lane).forEach(block => block.remove());
+    if (!timelineItems.length) {
+      const empty = document.createElement('span'); empty.className = 'lane-empty'; empty.textContent = 'Drop a clip here to start your edit'; lane.append(empty);
+      return;
+    }
+    $('.lane-empty', lane)?.remove();
+    timelineItems.forEach((item, index) => {
+      const clip = clips.find(source => source.id === item.sourceId);
+      if (!clip) return;
+      const block = document.createElement('button');
+      block.type = 'button';
+      block.className = `timeline-clip${item.kind === 'duplicate' ? ' timeline-clip-copy' : ''}${item.id === selectedTimelineId ? ' selected' : ''}`;
+      block.dataset.timelineId = item.id;
+      block.dataset.sourceId = item.sourceId;
+      block.setAttribute('aria-pressed', String(item.id === selectedTimelineId));
+      block.setAttribute('aria-label', `${item.kind === 'duplicate' ? 'Duplicate' : 'Source'} timeline instance: ${clip.file.name}`);
+      block.style.left = `${8 + index * 140}px`;
+      if (item.kind === 'duplicate') {
+        const badge = document.createElement('span'); badge.className = 'timeline-copy-badge'; badge.textContent = 'COPY'; block.append(badge);
+      }
+      const title = document.createElement('span'); title.className = 'timeline-clip-title'; title.textContent = clip.file.name; block.append(title);
+      block.addEventListener('click', () => {
+        selectedTimelineId = item.id;
+        selectedClipId = clip.id;
+        setPreviewClip(clip);
+        renderClips();
+        renderTimeline();
+      });
+      lane.append(block);
+    });
+  }
   renderReferences();
   $('#addClipsButton').addEventListener('click', () => rawInput.click());
   $('#browseButton').addEventListener('click', () => rawInput.click());
   rawInput.addEventListener('change', () => { addRawFiles(rawInput.files); rawInput.value = ''; });
   const dropzone = $('#dropzone');
   dropzone.addEventListener('click', event => { if (!event.target.closest('button')) rawInput.click(); });
-  dropzone.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); rawInput.click(); } });
   for (const eventName of ['dragenter', 'dragover']) dropzone.addEventListener(eventName, event => { event.preventDefault(); dropzone.classList.add('dragover'); });
   for (const eventName of ['dragleave', 'drop']) dropzone.addEventListener(eventName, event => { event.preventDefault(); dropzone.classList.remove('dragover'); });
   dropzone.addEventListener('drop', event => addRawFiles(event.dataTransfer.files));
@@ -240,15 +279,36 @@
   });
 
   $$('.mode-button').forEach(button => button.addEventListener('click', () => {
-    $$('.mode-button').forEach(item => item.classList.toggle('selected', item === button));
+    $$('.mode-button').forEach(item => {
+      const selected = item === button;
+      item.classList.toggle('selected', selected);
+      item.setAttribute('aria-pressed', String(selected));
+    });
     const mode = button.dataset.mode;
     showToast(`${mode === 'ai' ? 'AI Auto Edit' : 'Manual Edit'} mode selected`, mode === 'ai' ? 'Use the assistant prompt to prepare creative direction.' : 'The timeline foundation is ready for manual workflow development.');
   }));
+  const navDescriptions = {
+    'Media Library': 'Central media browsing and project organization will be added in a later phase. Your current clips remain available in the editor’s Project Media panel.',
+    'Style Profiles': 'Reusable style profiles will be available after reference analysis is implemented in Phase 3.',
+    Settings: 'Application and project preferences are planned for a later phase.'
+  };
   $$('.nav-item').forEach(button => button.addEventListener('click', () => {
-    $$('.nav-item').forEach(item => item.classList.remove('active'));
+    $$('.nav-item').forEach(item => {
+      item.classList.remove('active');
+      item.removeAttribute('aria-current');
+    });
     button.classList.add('active');
-    if (button.dataset.nav !== 'Editor') showToast(`${button.dataset.nav} view`, 'This workspace section is planned for a later phase.');
+    button.setAttribute('aria-current', 'page');
+    const notice = $('#navNotice');
+    if (button.dataset.nav === 'Editor') {
+      notice.hidden = true;
+    } else {
+      $('#navNoticeTitle').textContent = `${button.dataset.nav} — coming soon`;
+      $('#navNoticeText').textContent = navDescriptions[button.dataset.nav] || 'This section is planned for a later phase.';
+      notice.hidden = false;
+    }
     $('#sidebar').classList.remove('open');
+    $('#mobileMenu').setAttribute('aria-expanded', 'false');
   }));
   $$('.prompt-suggestions button').forEach(button => button.addEventListener('click', () => {
     const input = $('#promptInput');
@@ -272,18 +332,21 @@
   $('#zoomOut').addEventListener('click', () => setZoom(zoom - 25));
   $$('[data-action]').forEach(button => button.addEventListener('click', () => {
     const action = button.dataset.action;
-    const block = selectedTimelineBlock();
-    if (!block) return showToast('Select a timeline clip first', 'Choose an imported clip to add it to the timeline.', 'error');
+    const selectedItem = timelineItems.find(item => item.id === selectedTimelineId);
+    if (!selectedItem) return showToast('Select a timeline clip first', 'Choose a timeline instance to edit.', 'error');
     if (action === 'delete') {
-      const id = block.dataset.clipId; block.remove();
-      const clip = clips.find(item => item.id === id);
-      if (clip) { selectedClipId = null; preview.pause(); preview.removeAttribute('src'); preview.load(); preview.hidden = true; $('.preview-empty').hidden = false; $('#previewFilename').textContent = 'No clip selected'; renderClips(); }
-      updateTimelineEmpty(); showToast('Timeline clip removed'); return;
+      const index = timelineItems.findIndex(item => item.id === selectedItem.id);
+      if (index >= 0) timelineItems.splice(index, 1);
+      selectedTimelineId = null;
+      renderTimeline();
+      showToast('Timeline instance removed', 'The source clip remains in Project Media and can be added again.'); return;
     }
     if (action === 'duplicate') {
-      const copy = block.cloneNode(true); copy.classList.remove('selected'); copy.style.left = `${parseInt(block.style.left || '8', 10) + 138}px`; copy.dataset.clipId = `copy-${Date.now()}`; block.after(copy);
-      copy.addEventListener('click', () => { $$('.timeline-clip').forEach(item => item.classList.remove('selected')); copy.classList.add('selected'); });
-      showToast('Timeline clip duplicated', 'Prototype block only; media timing is not edited.'); return;
+      const duplicate = { id: makeId(), sourceId: selectedItem.sourceId, kind: 'duplicate', duplicateOf: selectedItem.id };
+      timelineItems.push(duplicate);
+      selectedTimelineId = duplicate.id;
+      renderTimeline();
+      showToast('Timeline instance duplicated', 'This is another reference to the same source media; no file was copied.'); return;
     }
     showToast(`${action === 'split' ? 'Split' : 'Trim'} is planned for Phase 5`, 'Precise clip editing is not connected in this prototype.');
   }));
@@ -291,9 +354,23 @@
   const exportDialog = $('#exportDialog');
   $('#exportTop').addEventListener('click', () => exportDialog.showModal());
   $('#dialogExport').addEventListener('click', () => showToast('Export is not connected yet', 'Local rendering is planned for a later phase.'));
-  $('#mobileMenu').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+  $('#mobileMenu').addEventListener('click', event => {
+    const isOpen = $('#sidebar').classList.toggle('open');
+    event.currentTarget.setAttribute('aria-expanded', String(isOpen));
+  });
+  $('#helpButton').addEventListener('click', () => showToast('FrameLab help', 'Use Project Media to import clips. Select a clip to preview it and add its source to the timeline.'));
+  $('#newProjectButton').addEventListener('click', () => showToast('Project creation is coming soon', 'This Phase 1 workspace supports the current Untitled project only.'));
+  $('#currentProjectButton').addEventListener('click', () => showToast('Current project', 'Project switching and persistent project folders are planned for Phase 2.'));
   $('#previewMute').addEventListener('click', event => { preview.muted = !preview.muted; event.currentTarget.textContent = preview.muted ? '◖' : '◗'; event.currentTarget.title = preview.muted ? 'Unmute preview' : 'Mute preview'; });
+  preview.addEventListener('error', () => {
+    if (selectedClipId) showToast('Video preview unavailable', 'This browser could not decode the selected clip. The source remains in Project Media.', 'error');
+  });
   $('#previewFit').addEventListener('click', () => showToast('Preview uses contained aspect ratio', 'Your source video keeps its original dimensions.'));
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') $('#sidebar').classList.remove('open'); });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      $('#sidebar').classList.remove('open');
+      $('#mobileMenu').setAttribute('aria-expanded', 'false');
+    }
+  });
   window.addEventListener('beforeunload', () => urls.forEach(url => URL.revokeObjectURL(url)));
 })();

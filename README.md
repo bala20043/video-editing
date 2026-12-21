@@ -35,17 +35,19 @@ AI_Video_Editor/
 ## Available in Phase 1
 
 - Responsive dark editor workspace with sidebar navigation and AI/manual mode selection.
-- Five reference video slots with local previews, replacement, removal and count validation.
-- Raw video multi-upload and drag-and-drop, format checks, file sizes, metadata duration and removal.
+- Five reference video slots with multi-file selection, replacement, removal and count validation.
+- Raw video multi-upload and drag-and-drop, extension checks, file sizes, metadata duration and removal.
 - Native browser video preview with play, seek and mute controls.
 - Editing prompt input and example prompt buttons with input validation.
-- Expandable timeline foundation, clip selection, zoom, duplicate and basic clip removal.
+- Timeline prototype with source media instances, independently selectable duplicate instances, zoom and timeline-only deletion.
+- Timeline deletion leaves the source file in Project Media. Selecting it again adds the source instance back to the timeline. Removing source media removes its dependent timeline instances and releases its object URL.
+- Clear coming-soon states for unfinished sidebar sections.
 - Export settings dialog that clearly reports rendering as unavailable.
 - Clear phase messaging for features planned for later development.
 
 ## Not connected yet
 
-Reference analysis, reusable AI style-profile generation, AI edit generation, project persistence, full timeline positioning/splitting/trimming/audio editing and rendered export require later phases. The app does not claim those operations have run.
+Reference analysis, reusable AI style-profile generation, AI edit generation, project persistence, full timeline positioning/splitting/trimming/audio editing and rendered export require later phases. Timeline duplicates reference the existing source clip and do not create copied media files. The app does not claim those operations have run.
 
 ## Roadmap
 
@@ -60,3 +62,13 @@ Reference analysis, reusable AI style-profile generation, AI edit generation, pr
 ## Notes
 
 Video files are selected from the user's device and loaded with browser object URLs for preview. They are not copied to a managed project folder. The interface is a prototype and has no backend or external AI API integration.
+
+## Testing status
+
+The project has no browser automation dependency. The following checks were run during this review:
+
+- `node --check app.js`, unique HTML IDs, referenced local assets, balanced CSS braces and `git diff --check` passed.
+- Chrome responsive layout was inspected at 360px, 375px, 768px, 1024px and 1440px. No document-level horizontal overflow was measured at these widths.
+- In Chrome, browser-created `File` objects exercised raw upload, drop handling, unsupported extension rejection, reference replacement/removal, timeline delete/re-add, duplicate/delete, navigation feedback, export dialog opening, and object URL revocation.
+- Chrome reported no JavaScript runtime exceptions or `console.error` events during those checks. The media used for the file-input checks was synthetic, so real-world codec decoding and operating-system file chooser behavior were not verified.
+- Keyboard focus styling was checked in Chrome. Microsoft Edge was not installed in the available environment, so Edge behavior remains unverified.
