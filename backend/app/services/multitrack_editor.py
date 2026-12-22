@@ -392,9 +392,79 @@ def _escape_drawtext_path(path: Path) -> str:
     return path.as_posix().replace(":", r"\:")
 
 
+def _has_tamil(text: str) -> bool:
+    return any("\u0b80" <= ch <= "\u0bff" for ch in text)
+
+
+def _hex_to_ass_color(hex_color: str, alpha: str = "00") -> str:
+    raw = str(hex_color or "#ffffff").strip().lstrip("#")
+    if len(raw) == 3:
+        raw = "".join(ch * 2 for ch in raw)
+    if len(raw) != 6 or any(ch not in "0123456789abcdefABCDEF" for ch in raw):
+        raw = "FFFFFF"
+    rr, gg, bb = raw[0:2], raw[2:4], raw[4:6]
+    return f"&H{alpha}{bb}{gg}{rr}".upper()
+
+
+def _fmt_ass_time(sec: float) -> str:
+    s = max(0.0, float(sec))
+    h = int(s // 3600)
+    m = int((s % 3600) // 60)
+    rem = s % 60
+    return f"{h}:{m:02d}:{rem:05.2f}"
+
+
+def _escape_ass_text(text: str) -> str:
+    return text.replace("\\", r"\\").replace("{", r"\{").replace("}", r"\}").replace("\r\n", r"\N").replace("\n", r"\N")
+
+
+def _select_tamil_font_name() -> str:
+    if Path("C:/Windows/Fonts/Nirmala.ttc").exists():
+        return "Nirmala UI"
+    if Path("C:/Windows/Fonts/latha.ttf").exists():
+        return "Latha"
+    return "Nirmala UI"
+
+
+def _write_tamil_ass(ass_path: Path, t_clips: list[dict[str, Any]], out_w: int, out_h: int) -> None:
+    """Write an ASS v4+ subtitle file so libass/HarfBuzz shapes Tamil split matras and conjuncts accurately."""
+    font_name = _select_tamil_font_name()
+    lines = [
+        "[Script Info]",
+        "ScriptType: v4.00+",
+        f"PlayResX: {out_w}",
+        f"PlayResY: {out_h}",
+        "WrapStyle: 0",
+        "ScaledBorderAndShadow: yes",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+    ]
+    events: list[str] = []
+    for k, c in enumerate(t_clips):
+        style_name = f"Tamil{k}"
+        fsize = int(c.get("font_size", 42 if c["track"] == "T2" else 30))
+        color = _hex_to_ass_color(c.get("color", "#ffffff"), alpha="00")
+        box_bg = "&H73000000"  # ~55% opaque black box matching drawtext
+        align = 2 if c["track"] == "T1" else 5
+        margin_v = 54 if c["track"] == "T1" else 0
+        lines.append(
+            f"Style: {style_name},{font_name},{fsize},{color},{color},{box_bg},{box_bg},0,0,0,0,100,100,0,0,3,12,0,{align},24,24,{margin_v},1"
+        )
+        t_start = max(0.0, float(c["timeline_start"]))
+        t_end = t_start + max(0.2, float(c["duration"]))
+        body = _escape_ass_text(c["text"].strip())
+        events.append(f"Dialogue: 0,{_fmt_ass_time(t_start)},{_fmt_ass_time(t_end)},{style_name},,0,0,0,,{body}")
+    lines.append("")
+    lines.append("[Events]")
+    lines.append("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text")
+    lines.extend(events)
+    ass_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _resolve_fontfile(text: str) -> str:
     """Pick an explicit font file so FFmpeg drawtext never relies on fontconfig on Windows."""
-    has_tamil = any("\u0b80" <= ch <= "\u0bff" for ch in text)
+    has_tamil = _has_tamil(text)
     candidates = (
         [
             Path("C:/Windows/Fonts/Nirmala.ttc"),
@@ -565,8 +635,11 @@ def _run_project_export(project_id: str) -> None:
             input_idx += 1
 
         # Text / subtitle overlays (T1 bottom caption, T2 centered title)
+        # Route Tamil clips through libass (HarfBuzz-ng) so split matras & conjuncts shape properly.
         t_clips = [c for c in clips if c["track"] in TEXT_TRACKS and (c.get("text") or "").strip()]
-        for k, c in enumerate(t_clips):
+        tamil_clips = [c for c in t_clips if _has_tamil(c["text"])]
+        ascii_clips = [c for c in t_clips if not _has_tamil(c["text"])]
+        for k, c in enumerate(ascii_clips):
             txt_file = txt_dir / f"t{k}.txt"
             txt_file.write_text(c["text"].strip(), encoding="utf-8")
             esc = _escape_drawtext_path(txt_file)
@@ -582,6 +655,13 @@ def _run_project_export(project_id: str) -> None:
                 f"box=1:boxcolor=black@0.55:boxborderw=14:x=(w-tw)/2:y={y_expr}:"
                 f"enable='between(t,{t_start:.3f},{t_end:.3f})'[{v_next}]"
             )
+            v_curr = v_next
+        if tamil_clips:
+            ass_file = txt_dir / "tamil_captions.ass"
+            _write_tamil_ass(ass_file, tamil_clips, out_w, out_h)
+            ass_esc = _escape_drawtext_path(ass_file)
+            v_next = "vt_tamil"
+            v_filters.append(f"[{v_curr}]ass='{ass_esc}'[{v_next}]")
             v_curr = v_next
 
         # Ensure output always has a valid stereo audio stream
