@@ -29,6 +29,8 @@ class UpdateProjectRequest(BaseModel):
     aspect_ratio: str | None = None
     resolution: str | None = None
     clips: list[dict[str, Any]] | None = None
+    undo_stack: list[Any] | None = None
+    redo_stack: list[Any] | None = None
 
 
 @router.post("", status_code=201)

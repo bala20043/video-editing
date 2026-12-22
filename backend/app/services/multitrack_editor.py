@@ -114,6 +114,8 @@ def create_project(name: str = "Untitled Multi-Track Project", aspect_ratio: str
         "tracks": TRACK_IDS,
         "assets": [],
         "clips": [],
+        "undo_stack": [],
+        "redo_stack": [],
         "created_at": _now(),
         "updated_at": _now(),
     }
@@ -254,6 +256,22 @@ def _sanitize_clip(raw: dict[str, Any], valid_assets: set[str]) -> dict[str, Any
     s_start = max(0.0, float(raw.get("source_start", 0.0)))
     s_end = max(s_start + 0.2, float(raw.get("source_end", s_start + dur)))
 
+    is_overlay = track in {"V2", "V3"}
+    default_x = 0.54 if is_overlay else 0.0
+    default_y = 0.05 if is_overlay else 0.0
+    default_scale = 0.42 if is_overlay else 1.0
+
+    pos_x = round(max(0.0, min(0.95, float(raw.get("pos_x", default_x)))), 3)
+    pos_y = round(max(0.0, min(0.95, float(raw.get("pos_y", default_y)))), 3)
+    scale = round(max(0.1, min(1.5, float(raw.get("scale", default_scale)))), 3)
+    opacity = round(max(0.0, min(1.0, float(raw.get("opacity", 1.0)))), 2)
+
+    kf_enabled = bool(raw.get("kf_enabled", False))
+    kf_end_x = round(max(0.0, min(0.95, float(raw.get("kf_end_x", pos_x)))), 3)
+    kf_end_y = round(max(0.0, min(0.95, float(raw.get("kf_end_y", pos_y)))), 3)
+    kf_end_scale = round(max(0.1, min(1.5, float(raw.get("kf_end_scale", scale)))), 3)
+    kf_end_opacity = round(max(0.0, min(1.0, float(raw.get("kf_end_opacity", opacity)))), 2)
+
     return {
         "id": str(raw.get("id") or _make_id("clip"))[:64],
         "asset_id": asset_id,
@@ -269,6 +287,15 @@ def _sanitize_clip(raw: dict[str, Any], valid_assets: set[str]) -> dict[str, Any
         "fade_out": round(max(0.0, min(5.0, float(raw.get("fade_out", 0.0)))), 2),
         "transition": str(raw.get("transition", "none"))[:24],
         "transition_duration": round(max(0.0, min(2.0, float(raw.get("transition_duration", 0.35)))), 2),
+        "pos_x": pos_x,
+        "pos_y": pos_y,
+        "scale": scale,
+        "opacity": opacity,
+        "kf_enabled": kf_enabled,
+        "kf_end_x": kf_end_x,
+        "kf_end_y": kf_end_y,
+        "kf_end_scale": kf_end_scale,
+        "kf_end_opacity": kf_end_opacity,
         "text": str(raw.get("text", ""))[:300],
         "font_size": int(max(16, min(140, int(raw.get("font_size", 42))))),
         "color": str(raw.get("color", "#ffffff"))[:16],
@@ -288,6 +315,10 @@ def update_project(project_id: str, updates: dict[str, Any]) -> dict[str, Any] |
     if "clips" in updates and isinstance(updates["clips"], list):
         valid_assets = {a["id"] for a in project.get("assets", [])}
         project["clips"] = [_sanitize_clip(c, valid_assets) for c in updates["clips"]]
+    if "undo_stack" in updates and isinstance(updates["undo_stack"], list):
+        project["undo_stack"] = updates["undo_stack"][-25:]
+    if "redo_stack" in updates and isinstance(updates["redo_stack"], list):
+        project["redo_stack"] = updates["redo_stack"][-25:]
     _save_project(project)
     return project
 
@@ -433,22 +464,53 @@ def _run_project_export(project_id: str) -> None:
             else:
                 inputs.extend(["-ss", f"{s_start:.3f}", "-t", f"{dur:.3f}", "-i", str(src)])
 
-            # Scale overlays slightly smaller on V2/V3 so multi-track layering is clearly visible
-            layer_w, layer_h = (out_w, out_h) if c["track"] == "V1" else (int(out_w * 0.45) // 2 * 2, int(out_h * 0.45) // 2 * 2)
-            ox, oy = ("0", "0") if c["track"] == "V1" else (f"{out_w - layer_w - 28}", "28")
+            # Transform, opacity, transitions, and keyframe animation
+            is_overlay = c["track"] != "V1"
+            clip_scale = float(c.get("scale", 0.42 if is_overlay else 1.0))
+            layer_w = max(16, int(round(out_w * clip_scale / 2)) * 2)
+            layer_h = max(16, int(round(out_h * clip_scale / 2)) * 2)
+            pos_x = float(c.get("pos_x", 0.54 if is_overlay else 0.0))
+            pos_y = float(c.get("pos_y", 0.05 if is_overlay else 0.0))
+            opacity = float(c.get("opacity", 1.0))
+            kf_enabled = bool(c.get("kf_enabled", False))
 
-            chain = f"[{input_idx}:v]scale={layer_w}:{layer_h}:force_original_aspect_ratio=increase,crop={layer_w}:{layer_h},fps=30,format=yuva420p"
+            chain = (
+                f"[{input_idx}:v]scale={layer_w}:{layer_h}:force_original_aspect_ratio=increase,"
+                f"crop={layer_w}:{layer_h},fps=30,format=yuva420p"
+            )
+            if opacity < 0.99:
+                chain += f",colorchannelmixer=aa={opacity:.2f}"
             td = min(float(c.get("transition_duration", 0.35)), dur * 0.4)
             tr = c.get("transition", "none")
             if td > 0.05 and tr in {"fade-in", "fade-in-out"}:
                 chain += f",fade=t=in:st=0:d={td:.3f}:alpha=1"
             if td > 0.05 and tr in {"fade-out", "fade-in-out"}:
                 chain += f",fade=t=out:st={max(0.0, dur - td):.3f}:d={td:.3f}:alpha=1"
+            if td > 0.05 and tr == "zoom-in":
+                chain += f",fade=t=in:st=0:d={td:.3f}:alpha=1"
             chain += f",setpts=PTS-STARTPTS+{t_start:.3f}/TB[vl{i}]"
             v_filters.append(chain)
 
+            # Build animated overlay X/Y expression (keyframe or slide transition)
+            if not is_overlay and not kf_enabled and tr not in {"slide-left", "slide-up"}:
+                ox_expr, oy_expr = "0", "0"
+            elif kf_enabled:
+                ex = float(c.get("kf_end_x", pos_x))
+                ey = float(c.get("kf_end_y", pos_y))
+                ox_expr = f"W*({pos_x:.3f}+({ex - pos_x:.3f})*min(1,max(0,(t-{t_start:.3f})/{dur:.3f})))"
+                oy_expr = f"H*({pos_y:.3f}+({ey - pos_y:.3f})*min(1,max(0,(t-{t_start:.3f})/{dur:.3f})))"
+            elif tr == "slide-left" and td > 0.05:
+                ox_expr = f"W*({pos_x:.3f}+(1-{pos_x:.3f})*max(0,1-(t-{t_start:.3f})/{td:.3f}))"
+                oy_expr = f"H*{pos_y:.3f}"
+            elif tr == "slide-up" and td > 0.05:
+                ox_expr = f"W*{pos_x:.3f}"
+                oy_expr = f"H*({pos_y:.3f}+(1-{pos_y:.3f})*max(0,1-(t-{t_start:.3f})/{td:.3f}))"
+            else:
+                ox_expr = f"W*{pos_x:.3f}"
+                oy_expr = f"H*{pos_y:.3f}"
+
             v_next = f"vb{i}"
-            v_filters.append(f"[{v_curr}][vl{i}]overlay=x={ox}:y={oy}:enable='between(t,{t_start:.3f},{t_end:.3f})'[{v_next}]")
+            v_filters.append(f"[{v_curr}][vl{i}]overlay=x='{ox_expr}':y='{oy_expr}':enable='between(t,{t_start:.3f},{t_end:.3f})'[{v_next}]")
             v_curr = v_next
 
             # Include audio from video clip if present and volume > 0

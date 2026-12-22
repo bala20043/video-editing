@@ -21,8 +21,22 @@
   let playing = false;
   let playTimer = null;
   let exportPoll = null;
+  let snapEnabled = true;
   const undoStack = [];
   const redoStack = [];
+
+  function snapTime(t, excludeId = null) {
+    if (!snapEnabled) return Math.max(0, Number(t.toFixed(2)));
+    const targets = [0, playhead];
+    (project?.clips || []).forEach(c => {
+      if (c.id === excludeId) return;
+      targets.push(c.timeline_start, c.timeline_start + c.duration);
+    });
+    for (const pt of targets) {
+      if (Math.abs(t - pt) <= 0.16) return Math.max(0, Number(pt.toFixed(2)));
+    }
+    return Math.max(0, Number(t.toFixed(2)));
+  }
 
   const pxPerSec = () => 56 * (zoom / 100);
   const makeId = (p = 'clip') => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -52,7 +66,7 @@
   function snapshot() {
     if (!project) return;
     undoStack.push(JSON.stringify(project.clips));
-    if (undoStack.length > 40) undoStack.shift();
+    if (undoStack.length > 25) undoStack.shift();
     redoStack.length = 0;
   }
 
@@ -120,6 +134,8 @@
       selectedClipId = project.clips?.[0]?.id || null;
       undoStack.length = 0;
       redoStack.length = 0;
+      if (Array.isArray(project.undo_stack)) undoStack.push(...project.undo_stack.map(x => typeof x === 'string' ? x : JSON.stringify(x)));
+      if (Array.isArray(project.redo_stack)) redoStack.push(...project.redo_stack.map(x => typeof x === 'string' ? x : JSON.stringify(x)));
       playhead = 0;
       $('#mtProjectName').value = project.name || 'Untitled';
       $('#mtAspect').value = project.aspect_ratio || '16:9';
@@ -142,6 +158,8 @@
           aspect_ratio: $('#mtAspect')?.value || project.aspect_ratio,
           resolution: $('#mtRes')?.value || project.resolution,
           clips: project.clips,
+          undo_stack: undoStack.slice(-25),
+          redo_stack: redoStack.slice(-25),
         }),
       });
       const data = await res.json();
@@ -177,6 +195,15 @@
       fade_out: 0,
       transition: 'none',
       transition_duration: 0.35,
+      pos_x: track === 'V1' ? 0.0 : 0.54,
+      pos_y: track === 'V1' ? 0.0 : 0.05,
+      scale: track === 'V1' ? 1.0 : 0.42,
+      opacity: 1.0,
+      kf_enabled: false,
+      kf_end_x: track === 'V1' ? 0.0 : 0.54,
+      kf_end_y: track === 'V1' ? 0.0 : 0.05,
+      kf_end_scale: track === 'V1' ? 1.0 : 0.42,
+      kf_end_opacity: 1.0,
       text: '',
       font_size: 42,
       color: '#ffffff',
@@ -294,9 +321,63 @@
         renderInspector();
       });
 
-      // Horizontal drag to reposition on track
+      // Left / Right edge resize handles for direct timeline trimming
+      const edgeL = document.createElement('span');
+      edgeL.className = 'mt-edge mt-edge-l';
+      edgeL.title = 'Drag to trim start';
+      edgeL.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const startX = e.clientX;
+        const oStart = clip.timeline_start;
+        const oDur = clip.duration;
+        const oSrc = clip.source_start || 0;
+        snapshot();
+        const onMove = (ev) => {
+          const dt = (ev.clientX - startX) / pps;
+          const nextStart = snapTime(Math.max(0, Math.min(oStart + oDur - 0.3, oStart + dt)), clip.id);
+          const delta = nextStart - oStart;
+          clip.timeline_start = nextStart;
+          clip.duration = Math.max(0.3, Number((oDur - delta).toFixed(2)));
+          clip.source_start = Math.max(0, Number((oSrc + delta).toFixed(2)));
+          el.style.left = `${clip.timeline_start * pps}px`;
+          el.style.width = `${Math.max(24, clip.duration * pps)}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          renderAll();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      const edgeR = document.createElement('span');
+      edgeR.className = 'mt-edge mt-edge-r';
+      edgeR.title = 'Drag to trim end';
+      edgeR.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const startX = e.clientX;
+        const oDur = clip.duration;
+        snapshot();
+        const onMove = (ev) => {
+          const dt = (ev.clientX - startX) / pps;
+          const rawEnd = snapTime(clip.timeline_start + Math.max(0.3, oDur + dt), clip.id);
+          clip.duration = Math.max(0.3, Number((rawEnd - clip.timeline_start).toFixed(2)));
+          clip.source_end = Number(((clip.source_start || 0) + clip.duration).toFixed(2));
+          el.style.width = `${Math.max(24, clip.duration * pps)}px`;
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          renderAll();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+
+      // Horizontal drag to reposition on track (with magnetic snapping)
       el.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || e.target.classList.contains('mt-edge')) return;
         const startX = e.clientX;
         const origStart = clip.timeline_start;
         let moved = false;
@@ -307,7 +388,7 @@
             snapshot();
           }
           if (!moved) return;
-          clip.timeline_start = Math.max(0, Number((origStart + dx / pps).toFixed(2)));
+          clip.timeline_start = snapTime(origStart + dx / pps, clip.id);
           el.style.left = `${clip.timeline_start * pps}px`;
         };
         const onUp = () => {
@@ -319,6 +400,7 @@
         window.addEventListener('pointerup', onUp);
       });
 
+      el.append(edgeL, edgeR);
       lane.append(el);
     });
 
@@ -353,6 +435,20 @@
     $('#mtInTrans').value = clip.transition || 'none';
     $('#mtInFadeIn').value = String(clip.fade_in ?? 0);
     $('#mtInFadeOut').value = String(clip.fade_out ?? 0);
+    $('#mtInPosX').value = String(clip.pos_x ?? (clip.track === 'V1' ? 0 : 0.54));
+    $('#mtInPosY').value = String(clip.pos_y ?? (clip.track === 'V1' ? 0 : 0.05));
+    $('#mtInScale').value = String(clip.scale ?? (clip.track === 'V1' ? 1 : 0.42));
+    $('#mtInOpacity').value = String(clip.opacity ?? 1);
+    const kfEn = $('#mtInKfEnabled');
+    const kfGrid = $('#mtKfGrid');
+    if (kfEn && kfGrid) {
+      kfEn.checked = Boolean(clip.kf_enabled);
+      kfGrid.hidden = !kfEn.checked;
+      $('#mtInKfX').value = String(clip.kf_end_x ?? clip.pos_x ?? 0);
+      $('#mtInKfY').value = String(clip.kf_end_y ?? clip.pos_y ?? 0);
+      $('#mtInKfScale').value = String(clip.kf_end_scale ?? clip.scale ?? 1);
+      $('#mtInKfOpacity').value = String(clip.kf_end_opacity ?? clip.opacity ?? 1);
+    }
     const tp = $('#mtTextProps');
     if (tp) {
       tp.hidden = !clip.track.startsWith('T');
@@ -367,41 +463,81 @@
   function updateMonitor() {
     const vid = $('#mtMonitorVideo');
     const img = $('#mtMonitorImg');
+    const aud = $('#mtMonitorAudio');
+    const ovBox = $('#mtOverlayBox');
+    const ovImg = $('#mtOverlayImg');
+    const ovVid = $('#mtOverlayVideo');
     const ov = $('#mtMonitorOverlay');
     const empty = $('#mtMonitorEmpty');
     const clips = project?.clips || [];
     const assets = Object.fromEntries((project?.assets || []).map(a => [a.id, a]));
 
-    // Pick topmost active visual clip (V3 > V2 > V1)
-    const activeV = ['V3', 'V2', 'V1']
-      .flatMap(tr => clips.filter(c => c.track === tr && playhead >= c.timeline_start && playhead <= c.timeline_start + c.duration))
-      [0];
-
-    if (activeV) {
-      const a = assets[activeV.asset_id];
+    // Base V1 layer
+    const activeBase = clips.find(c => c.track === 'V1' && playhead >= c.timeline_start && playhead <= c.timeline_start + c.duration);
+    if (activeBase && !vid.dataset.exportActive) {
+      const a = assets[activeBase.asset_id];
       if (a?.kind === 'video') {
-        img.hidden = true;
-        empty.hidden = true;
+        img.hidden = true; empty.hidden = true;
         const srcUrl = apiUrl(a.url);
-        if (vid.dataset.src !== srcUrl) {
-          vid.src = srcUrl;
-          vid.dataset.src = srcUrl;
-        }
-        const targetT = Math.max(0, (activeV.source_start || 0) + (playhead - activeV.timeline_start));
-        if (Math.abs(vid.currentTime - targetT) > 0.25) {
-          try { vid.currentTime = targetT; } catch {}
-        }
+        if (vid.dataset.src !== srcUrl) { vid.src = srcUrl; vid.dataset.src = srcUrl; }
+        const targetT = Math.max(0, (activeBase.source_start || 0) + (playhead - activeBase.timeline_start));
+        if (Math.abs(vid.currentTime - targetT) > 0.25) { try { vid.currentTime = targetT; } catch {} }
         vid.hidden = false;
       } else if (a?.kind === 'image') {
-        vid.hidden = true;
-        empty.hidden = true;
-        img.src = apiUrl(a.url);
-        img.hidden = false;
+        vid.hidden = true; empty.hidden = true;
+        img.src = apiUrl(a.url); img.hidden = false;
       }
     } else if (!vid.dataset.exportActive) {
-      vid.hidden = true;
-      img.hidden = true;
-      empty.hidden = false;
+      vid.hidden = true; img.hidden = true; empty.hidden = false;
+    }
+
+    // Live interactive overlay layer (V2 / V3) with keyframe interpolation
+    const activeOv = ['V3', 'V2']
+      .flatMap(tr => clips.filter(c => c.track === tr && playhead >= c.timeline_start && playhead <= c.timeline_start + c.duration))
+      [0];
+    if (activeOv && !vid.dataset.exportActive && ovBox) {
+      const a = assets[activeOv.asset_id];
+      const frac = Math.max(0, Math.min(1, (playhead - activeOv.timeline_start) / Math.max(0.1, activeOv.duration)));
+      const px = activeOv.kf_enabled ? (activeOv.pos_x + (activeOv.kf_end_x - activeOv.pos_x) * frac) : (activeOv.pos_x ?? 0.54);
+      const py = activeOv.kf_enabled ? (activeOv.pos_y + (activeOv.kf_end_y - activeOv.pos_y) * frac) : (activeOv.pos_y ?? 0.05);
+      const sc = activeOv.kf_enabled ? (activeOv.scale + (activeOv.kf_end_scale - activeOv.scale) * frac) : (activeOv.scale ?? 0.42);
+      const op = activeOv.kf_enabled ? (activeOv.opacity + (activeOv.kf_end_opacity - activeOv.opacity) * frac) : (activeOv.opacity ?? 1.0);
+      ovBox.style.left = `${(px * 100).toFixed(1)}%`;
+      ovBox.style.top = `${(py * 100).toFixed(1)}%`;
+      ovBox.style.width = `${(sc * 100).toFixed(1)}%`;
+      ovBox.style.height = `${(sc * 100).toFixed(1)}%`;
+      ovBox.style.opacity = String(op);
+      ovBox.dataset.clipId = activeOv.id;
+      ovBox.hidden = false;
+      empty.hidden = true;
+      if (a?.kind === 'image') {
+        ovVid.hidden = true; ovImg.src = apiUrl(a.url); ovImg.hidden = false;
+      } else if (a?.kind === 'video') {
+        ovImg.hidden = true;
+        const u = apiUrl(a.url);
+        if (ovVid.dataset.src !== u) { ovVid.src = u; ovVid.dataset.src = u; }
+        ovVid.hidden = false;
+      }
+    } else if (ovBox) {
+      ovBox.hidden = true;
+    }
+
+    // Synced audio playback for A1-A3 during Play
+    if (aud) {
+      const activeA = clips.find(c => c.track.startsWith('A') && playhead >= c.timeline_start && playhead <= c.timeline_start + c.duration);
+      if (activeA && playing) {
+        const a = assets[activeA.asset_id];
+        if (a) {
+          const au = apiUrl(a.url);
+          if (aud.dataset.src !== au) { aud.src = au; aud.dataset.src = au; }
+          aud.volume = Math.max(0, Math.min(1, Number(activeA.volume ?? 1)));
+          const at = Math.max(0, (activeA.source_start || 0) + (playhead - activeA.timeline_start));
+          if (Math.abs(aud.currentTime - at) > 0.35) { try { aud.currentTime = at; } catch {} }
+          if (aud.paused) aud.play().catch(() => {});
+        }
+      } else if (!aud.paused) {
+        aud.pause();
+      }
     }
 
     const activeT = clips.find(c => c.track.startsWith('T') && playhead >= c.timeline_start && playhead <= c.timeline_start + c.duration && c.text);
@@ -540,6 +676,15 @@
     clip.transition = $('#mtInTrans').value;
     clip.fade_in = Math.max(0, Number($('#mtInFadeIn').value || 0));
     clip.fade_out = Math.max(0, Number($('#mtInFadeOut').value || 0));
+    clip.pos_x = Math.max(0, Math.min(0.95, Number($('#mtInPosX').value || 0)));
+    clip.pos_y = Math.max(0, Math.min(0.95, Number($('#mtInPosY').value || 0)));
+    clip.scale = Math.max(0.1, Math.min(1.5, Number($('#mtInScale').value || 1)));
+    clip.opacity = Math.max(0, Math.min(1, Number($('#mtInOpacity').value ?? 1)));
+    clip.kf_enabled = Boolean($('#mtInKfEnabled')?.checked);
+    clip.kf_end_x = Math.max(0, Math.min(0.95, Number($('#mtInKfX').value ?? clip.pos_x)));
+    clip.kf_end_y = Math.max(0, Math.min(0.95, Number($('#mtInKfY').value ?? clip.pos_y)));
+    clip.kf_end_scale = Math.max(0.1, Math.min(1.5, Number($('#mtInKfScale').value ?? clip.scale)));
+    clip.kf_end_opacity = Math.max(0, Math.min(1, Number($('#mtInKfOpacity').value ?? clip.opacity)));
     if (clip.track.startsWith('T')) {
       clip.text = $('#mtInText').value;
       clip.label = clip.text || clip.label;
@@ -623,8 +768,72 @@
     toast('Redone');
   });
 
-  $('#mtZoomIn')?.addEventListener('click', () => { zoom = Math.min(250, zoom + 25); $('#mtZoomLabel').textContent = `${zoom}%`; renderRulerAndTimeline(); });
+  $('#mtZoomIn')?.addEventListener('click', () => { zoom = Math.min(300, zoom + 25); $('#mtZoomLabel').textContent = `${zoom}%`; renderRulerAndTimeline(); });
   $('#mtZoomOut')?.addEventListener('click', () => { zoom = Math.max(50, zoom - 25); $('#mtZoomLabel').textContent = `${zoom}%`; renderRulerAndTimeline(); });
+  $('#mtSnapBtn')?.addEventListener('click', (e) => {
+    snapEnabled = !snapEnabled;
+    e.currentTarget.classList.toggle('snap-on', snapEnabled);
+    e.currentTarget.setAttribute('aria-pressed', String(snapEnabled));
+    toast(snapEnabled ? 'Magnetic snapping enabled' : 'Magnetic snapping disabled');
+  });
+  $('#mtInKfEnabled')?.addEventListener('change', (e) => {
+    const g = $('#mtKfGrid');
+    if (g) g.hidden = !e.target.checked;
+  });
+
+  // Interactive drag & resize overlay positioning directly on the preview monitor
+  const ovBoxEl = $('#mtOverlayBox');
+  const resizeEl = $('#mtResizeHandle');
+  if (ovBoxEl) {
+    ovBoxEl.addEventListener('pointerdown', (e) => {
+      if (e.target === resizeEl) return;
+      const cid = ovBoxEl.dataset.clipId;
+      const clip = (project?.clips || []).find(c => c.id === cid);
+      if (!clip) return;
+      const mon = $('#mtMonitor').getBoundingClientRect();
+      const startX = e.clientX, startY = e.clientY;
+      const oX = clip.pos_x ?? 0.54, oY = clip.pos_y ?? 0.05;
+      selectedClipId = clip.id;
+      snapshot();
+      const onMove = (ev) => {
+        clip.pos_x = Number(Math.max(0, Math.min(0.95, oX + (ev.clientX - startX) / mon.width)).toFixed(3));
+        clip.pos_y = Number(Math.max(0, Math.min(0.95, oY + (ev.clientY - startY) / mon.height)).toFixed(3));
+        ovBoxEl.style.left = `${(clip.pos_x * 100).toFixed(1)}%`;
+        ovBoxEl.style.top = `${(clip.pos_y * 100).toFixed(1)}%`;
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        renderInspector();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  }
+  if (resizeEl) {
+    resizeEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      const cid = ovBoxEl.dataset.clipId;
+      const clip = (project?.clips || []).find(c => c.id === cid);
+      if (!clip) return;
+      const mon = $('#mtMonitor').getBoundingClientRect();
+      const startX = e.clientX, oS = clip.scale ?? 0.42;
+      selectedClipId = clip.id;
+      snapshot();
+      const onMove = (ev) => {
+        clip.scale = Number(Math.max(0.1, Math.min(1.5, oS + (ev.clientX - startX) / mon.width)).toFixed(3));
+        ovBoxEl.style.width = `${(clip.scale * 100).toFixed(1)}%`;
+        ovBoxEl.style.height = `${(clip.scale * 100).toFixed(1)}%`;
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        renderInspector();
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  }
 
   $('#mtExportBtn')?.addEventListener('click', async () => {
     if (!project) return;

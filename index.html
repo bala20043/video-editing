@@ -226,6 +226,12 @@
               <div class="mt-monitor" id="mtMonitor">
                 <video id="mtMonitorVideo" muted playsinline preload="metadata" hidden></video>
                 <img id="mtMonitorImg" alt="" hidden>
+                <audio id="mtMonitorAudio" hidden></audio>
+                <div class="mt-ov-box" id="mtOverlayBox" hidden title="Drag to move overlay · Drag corner to resize">
+                  <img id="mtOverlayImg" alt="" hidden>
+                  <video id="mtOverlayVideo" muted playsinline preload="metadata" hidden></video>
+                  <span class="mt-resize-handle" id="mtResizeHandle" title="Drag to resize"></span>
+                </div>
                 <div class="mt-monitor-overlay" id="mtMonitorOverlay" hidden></div>
                 <div class="mt-monitor-empty" id="mtMonitorEmpty">Import media and add clips to the timeline</div>
               </div>
@@ -247,9 +253,22 @@
                   <label>Src In (s)<input type="number" id="mtInSrcStart" step="0.1" min="0"></label>
                   <label>Src Out (s)<input type="number" id="mtInSrcEnd" step="0.1" min="0.2"></label>
                   <label>Volume<input type="number" id="mtInVol" step="0.1" min="0" max="2"></label>
-                  <label>Transition<select id="mtInTrans"><option value="none">None</option><option value="fade-in">Fade in</option><option value="fade-out">Fade out</option><option value="fade-in-out">Fade in &amp; out</option></select></label>
+                  <label>Transition<select id="mtInTrans"><option value="none">None</option><option value="fade-in">Fade in</option><option value="fade-out">Fade out</option><option value="fade-in-out">Fade in &amp; out</option><option value="slide-left">Slide left</option><option value="slide-up">Slide up</option><option value="zoom-in">Zoom in</option></select></label>
                   <label>Fade In (s)<input type="number" id="mtInFadeIn" step="0.1" min="0" max="5"></label>
                   <label>Fade Out (s)<input type="number" id="mtInFadeOut" step="0.1" min="0" max="5"></label>
+                  <label>Pos X (0–1)<input type="number" id="mtInPosX" step="0.02" min="0" max="0.95"></label>
+                  <label>Pos Y (0–1)<input type="number" id="mtInPosY" step="0.02" min="0" max="0.95"></label>
+                  <label>Scale<input type="number" id="mtInScale" step="0.05" min="0.1" max="1.5"></label>
+                  <label>Opacity<input type="number" id="mtInOpacity" step="0.05" min="0" max="1"></label>
+                </div>
+                <div id="mtKeyframeProps" class="mt-kf-props">
+                  <label class="vc-toggle"><input type="checkbox" id="mtInKfEnabled"><span>Animate keyframes (Start → End)</span></label>
+                  <div class="mt-insp-grid" id="mtKfGrid" hidden>
+                    <label>End X<input type="number" id="mtInKfX" step="0.02" min="0" max="0.95"></label>
+                    <label>End Y<input type="number" id="mtInKfY" step="0.02" min="0" max="0.95"></label>
+                    <label>End Scale<input type="number" id="mtInKfScale" step="0.05" min="0.1" max="1.5"></label>
+                    <label>End Opacity<input type="number" id="mtInKfOpacity" step="0.05" min="0" max="1"></label>
+                  </div>
                 </div>
                 <div id="mtTextProps" class="mt-text-props" hidden>
                   <label>Overlay text<input type="text" id="mtInText" maxlength="300"></label>
@@ -274,6 +293,7 @@
                 <button type="button" class="timeline-tool" id="mtRightBtn" title="Nudge later">Nudge →</button>
                 <button type="button" class="timeline-tool" id="mtDupBtn">▣ Duplicate</button>
                 <button type="button" class="timeline-tool danger-tool" id="mtDelBtn">⌫ Delete</button>
+                <button type="button" class="timeline-tool snap-on" id="mtSnapBtn" aria-pressed="true" title="Toggle magnetic snapping">🧲 Snap</button>
               </div>
               <div class="mt-tl-zoom">
                 <button type="button" class="zoom-button" id="mtZoomOut">−</button>

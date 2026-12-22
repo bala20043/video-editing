@@ -184,3 +184,15 @@
 .ast-input-row { display: flex; gap: 8px; }
 .ast-input-row input { flex: 1; background: #121613; border: 1px solid #303830; border-radius: 7px; padding: 10px 12px; color: #eff4ee; font-size: 11px; outline: none; }
 .ast-input-row input:focus { border-color: var(--green); }
+
+/* Phase 6: Interactive overlay drag/resize, edge trim handles, snap, keyframes */
+#mtOverlayBox[hidden], #mtOverlayImg[hidden], #mtOverlayVideo[hidden], #mtKfGrid[hidden] { display: none; }
+.mt-ov-box { position: absolute; border: 1.5px dashed var(--green); box-shadow: 0 0 0 1px rgba(0,0,0,0.45); cursor: move; overflow: hidden; z-index: 4; touch-action: none; }
+.mt-ov-box img, .mt-ov-box video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.mt-resize-handle { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; background: var(--green); border-top-left-radius: 3px; cursor: nwse-resize; z-index: 5; }
+.mt-kf-props { display: grid; gap: 6px; padding-top: 4px; border-top: 1px solid #262e26; }
+.mt-clip .mt-edge { position: absolute; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 4; }
+.mt-clip .mt-edge-l { left: 0; border-left: 2px solid rgba(255,255,255,0.45); }
+.mt-clip .mt-edge-r { right: 0; border-right: 2px solid rgba(255,255,255,0.45); }
+.mt-clip .mt-edge:hover { background: rgba(181, 243, 109, 0.5); }
+.timeline-tool.snap-on { border-color: var(--green); color: var(--green); background: #1e281a; }
