@@ -11,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 app = FastAPI(
     title="AI Video Editor API",
     description="Backend API for the FrameLab AI Video Editor",
-    version="1.1.0",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -21,6 +21,8 @@ app.add_middleware(
         "http://localhost:8000",
         "http://127.0.0.1:5500",
         "http://localhost:5500",
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
         "null",
     ],
     allow_credentials=True,

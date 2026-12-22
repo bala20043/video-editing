@@ -396,7 +396,15 @@
   window.addEventListener('beforeunload', () => urls.forEach(url => URL.revokeObjectURL(url)));
 
   // ── AI Video Creation Module (connected to FastAPI + Motion Educator) ────
-  const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
+  function resolveApiBase() {
+    if (window.FRAMELAB_API_BASE) return String(window.FRAMELAB_API_BASE).replace(/\/$/, '');
+    if (location.protocol === 'file:' || location.origin === 'null') return 'http://127.0.0.1:8000';
+    if (location.port === '8000') return '';
+    // VS Code Live Server (5500), Vite (5173), or other local frontend dev servers
+    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') return 'http://127.0.0.1:8000';
+    return '';
+  }
+  const API_BASE = resolveApiBase();
   let vcOptionsLoaded = false;
   let vcVoices = [];
   let vcMediaFiles = [];
@@ -428,7 +436,7 @@
     if (!vcMediaFiles.length) {
       const hint = document.createElement('span');
       hint.className = 'vc-muted-hint';
-      hint.textContent = 'No media uploaded — animated template visuals will be used.';
+      hint.textContent = 'No media uploaded — animated template visuals will be used. Videos contribute extracted key frames.';
       host.append(hint);
       return;
     }
@@ -501,7 +509,19 @@
       }
       if (badge) {
         badge.classList.toggle('offline', !data.engine_available);
-        badge.innerHTML = `<span class="status-dot"></span><span>${data.engine_available ? 'Motion Educator ready' : 'Engine unavailable'}</span>`;
+        badge.innerHTML = `<span class="status-dot"></span><span>${data.engine_available ? 'Motion Educator ready' : 'Engine incomplete'}</span>`;
+        if (!data.engine_available && data.engine_health?.message) {
+          badge.title = data.engine_health.message;
+        }
+      }
+      const aiHint = $('#vcAiScriptHint');
+      if (aiHint) {
+        if (data.ai_script_configured) {
+          aiHint.hidden = true;
+        } else {
+          aiHint.textContent = 'No AI script provider configured (GEMINI_API_KEY / OPENAI_API_KEY). Enter your script manually — real narration and rendering still work.';
+          aiHint.hidden = false;
+        }
       }
       vcOptionsLoaded = true;
     } catch {
@@ -671,6 +691,44 @@
     event.target.value = '';
   });
   $('#vcRefreshJobsBtn')?.addEventListener('click', loadVideoCreationJobs);
+  $('#vcDraftScriptBtn')?.addEventListener('click', async () => {
+    const topic = $('#vcTopic')?.value.trim() || '';
+    if (!topic) return showToast('Enter a video topic first', 'Type a topic before drafting a script.', 'error');
+    const btn = $('#vcDraftScriptBtn');
+    const hint = $('#vcAiScriptHint');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(vcApiUrl('/api/video-creation/draft-script'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topic,
+          language: $('#vcLanguage')?.value || 'en',
+          target_duration_sec: 30,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `Draft failed (${res.status})`);
+      const scriptEl = $('#vcScript');
+      if (scriptEl) {
+        scriptEl.value = data.script;
+        scriptEl.dispatchEvent(new Event('input'));
+      }
+      if (hint) {
+        hint.textContent = `Drafted with ${data.provider} (${data.word_count} words). Review and edit before generating.`;
+        hint.hidden = false;
+      }
+      showToast('Script drafted', `Generated via ${data.provider}.`);
+    } catch (err) {
+      if (hint) {
+        hint.textContent = err.message;
+        hint.hidden = false;
+      }
+      showToast('AI script unavailable', err.message, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
   $('#vcGenerateBtn')?.addEventListener('click', async () => {
     const topic = $('#vcTopic')?.value.trim() || '';
     const script = $('#vcScript')?.value.trim() || '';

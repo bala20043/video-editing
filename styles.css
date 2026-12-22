@@ -28,6 +28,9 @@
 .vc-field { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .vc-field label { color: #a7b1a6; font-size: 10px; font-weight: 600; }
 .vc-label-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.vc-script-tools { display: flex; align-items: center; gap: 12px; }
+.vc-hint { padding: 7px 9px; border-radius: 6px; border: 1px solid #3c4638; background: #181d18; color: #b9c5b8; font-size: 9px; line-height: 1.4; }
+.vc-hint[hidden] { display: none; }
 .vc-counter { color: #7e8a7e; font-size: 9px; }
 .vc-field input[type="text"],
 .vc-field textarea,

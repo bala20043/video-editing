@@ -118,9 +118,13 @@
               <div class="vc-field">
                 <div class="vc-label-row">
                   <label for="vcScript">Narration script</label>
-                  <span class="vc-counter" id="vcScriptMeta">0 words · ~0s</span>
+                  <div class="vc-script-tools">
+                    <button type="button" class="text-button" id="vcDraftScriptBtn">✦ Draft with AI</button>
+                    <span class="vc-counter" id="vcScriptMeta">0 words · ~0s</span>
+                  </div>
                 </div>
                 <textarea id="vcScript" maxlength="4000" rows="6" placeholder="Write or edit the exact narration script to be spoken in the video…"></textarea>
+                <div class="vc-hint" id="vcAiScriptHint" hidden></div>
               </div>
 
               <div class="vc-controls-grid">
@@ -155,12 +159,12 @@
 
               <div class="vc-field">
                 <div class="vc-label-row">
-                  <label for="vcMediaInput">Optional media (images)</label>
+                  <label for="vcMediaInput">Optional media (images or videos)</label>
                   <button type="button" class="text-button" id="vcMediaBrowse">＋ Upload media</button>
                 </div>
                 <input type="file" id="vcMediaInput" accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm" multiple hidden>
                 <div class="vc-media-chips" id="vcMediaChips">
-                  <span class="vc-muted-hint">No media uploaded — animated template visuals will be used.</span>
+                  <span class="vc-muted-hint">No media uploaded — animated template visuals will be used. Videos contribute extracted key frames.</span>
                 </div>
               </div>
 
