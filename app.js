@@ -255,7 +255,9 @@
         const badge = document.createElement('span'); badge.className = 'timeline-copy-badge'; badge.textContent = 'COPY'; block.append(badge);
       }
       const title = document.createElement('span'); title.className = 'timeline-clip-title';
-      title.textContent = item.duration ? `${item.original_name || clip.file.name} (${item.source_start}s–${item.source_end}s)` : clip.file.name;
+      const scoreTag = typeof item.score === 'number' ? ` ★${item.score.toFixed(2)}` : '';
+      title.textContent = item.duration ? `${item.original_name || clip.file.name} (${item.source_start}s–${item.source_end}s)${scoreTag}` : clip.file.name;
+      if (item.reason) block.title = item.reason;
       block.append(title);
       block.addEventListener('click', () => {
         selectedTimelineId = item.id;
@@ -263,10 +265,36 @@
         setPreviewClip(clip);
         renderClips();
         renderTimeline();
+        updateSegmentInspector();
       });
       lane.append(block);
     });
+    updateSegmentInspector();
   }
+  function updateSegmentInspector() {
+    const bar = $('#segInspector');
+    if (!bar) return;
+    const item = timelineItems.find(i => i.id === selectedTimelineId);
+    if (!item || !item.clip_file) { bar.hidden = true; return; }
+    bar.hidden = false;
+    $('#segInspName').textContent = item.original_name || item.clip_file;
+    $('#segStartInput').value = String(item.source_start ?? 0);
+    $('#segEndInput').value = String(item.source_end ?? item.duration ?? 2);
+    $('#segTransitionSelect').value = item.transition || 'clean-cut';
+    $('#segInspScore').textContent = typeof item.score === 'number' ? `Score ${item.score.toFixed(2)} · ${item.reason || ''}` : '';
+  }
+  $('#segApplyBtn')?.addEventListener('click', () => {
+    const item = timelineItems.find(i => i.id === selectedTimelineId);
+    if (!item) return;
+    const s = Math.max(0, Number($('#segStartInput').value || 0));
+    const e = Math.max(s + 0.2, Number($('#segEndInput').value || s + 0.2));
+    item.source_start = Number(s.toFixed(2));
+    item.source_end = Number(e.toFixed(2));
+    item.duration = Number((e - s).toFixed(2));
+    item.transition = $('#segTransitionSelect').value;
+    renderTimeline();
+    showToast('Segment updated', `${item.original_name}: ${item.source_start}s–${item.source_end}s (${item.transition})`);
+  });
   renderReferences();
   $('#addClipsButton').addEventListener('click', () => rawInput.click());
   $('#browseButton').addEventListener('click', () => rawInput.click());
@@ -387,6 +415,9 @@
           source_end: seg.source_end,
           duration: seg.duration,
           transition: seg.transition,
+          transition_duration: seg.transition_duration ?? 0.35,
+          score: seg.score,
+          reason: seg.reason,
         });
       });
       selectedTimelineId = timelineItems[0]?.id || null;
@@ -424,6 +455,15 @@
       renderTimeline();
       showToast('Timeline instance removed', 'The source clip remains in Project Media and can be added again.'); return;
     }
+    if (action === 'move-left' || action === 'move-right') {
+      const idx = timelineItems.findIndex(item => item.id === selectedItem.id);
+      const next = action === 'move-left' ? idx - 1 : idx + 1;
+      if (idx < 0 || next < 0 || next >= timelineItems.length) return showToast('Cannot move further', '', 'error');
+      const [moved] = timelineItems.splice(idx, 1);
+      timelineItems.splice(next, 0, moved);
+      renderTimeline();
+      showToast('Segment reordered', `Moved to position ${next + 1} of ${timelineItems.length}.`); return;
+    }
     if (action === 'duplicate') {
       const duplicate = {
         ...selectedItem,
@@ -455,6 +495,9 @@
         source_start: i.source_start ?? 0,
         source_end: i.source_end ?? (i.duration || 3),
         transition: i.transition || 'clean-cut',
+        transition_duration: i.transition_duration ?? 0.35,
+        score: i.score,
+        reason: i.reason || '',
       }));
       const res = await fetch(vcApiUrl(`/api/style/edits/${activeEditJob.edit_id}/render`), {
         method: 'POST',
@@ -1037,6 +1080,17 @@
         const satInput = document.createElement('input');
         satInput.type = 'number'; satInput.step = '0.05'; satInput.min = '0.5'; satInput.max = '2.0';
         satInput.value = String(p.color_grade?.saturation ?? 1);
+        const warmthSel = document.createElement('select');
+        ['warm', 'neutral', 'cool'].forEach(v => {
+          const o = document.createElement('option'); o.value = v; o.textContent = v; if (v === (p.color_grade?.warmth || 'neutral')) o.selected = true; warmthSel.append(o);
+        });
+        const transSel = document.createElement('select');
+        ['hard-cut', 'clean-cut', 'dissolve', 'fade-black', 'wipe-left'].forEach(v => {
+          const o = document.createElement('option'); o.value = v; o.textContent = v; if (v === (p.transitions?.style || 'clean-cut')) o.selected = true; transSel.append(o);
+        });
+        const transDurInput = document.createElement('input');
+        transDurInput.type = 'number'; transDurInput.step = '0.1'; transDurInput.min = '0'; transDurInput.max = '1';
+        transDurInput.value = String(p.transitions?.duration ?? 0.35);
 
         const wrap = (lbl, el) => { const l = document.createElement('label'); l.textContent = lbl; l.append(el); return l; };
         grid.append(
@@ -1046,6 +1100,9 @@
           wrap('Target shot (s)', shotInput),
           wrap('Brightness (-0.3..0.3)', brightInput),
           wrap('Saturation (0.5..2.0)', satInput),
+          wrap('Warmth tone', warmthSel),
+          wrap('Transition style', transSel),
+          wrap('Transition dur (s)', transDurInput),
         );
 
         const saveBtn = document.createElement('button');
@@ -1060,7 +1117,8 @@
               name: nameInput.value,
               aspect_ratio: arSel.value,
               pacing: { label: pacingSel.value, target_shot_duration: Number(shotInput.value) },
-              color_grade: { brightness: Number(brightInput.value), saturation: Number(satInput.value) },
+              color_grade: { brightness: Number(brightInput.value), saturation: Number(satInput.value), warmth: warmthSel.value },
+              transitions: { style: transSel.value, duration: Number(transDurInput.value) },
             }),
           });
           if (!res.ok) return showToast('Could not save profile', '', 'error');

@@ -38,6 +38,12 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{4,48}$")
 PREVIEW_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,64}\.jpg$")
 
 ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm"}
+ALLOWED_TRANSITIONS = {"hard-cut", "clean-cut", "dissolve", "fade-black", "wipe-left"}
+XFADE_MAP = {
+    "dissolve": "fade",
+    "fade-black": "fadeblack",
+    "wipe-left": "wipeleft",
+}
 MAX_REF_FILES = 5
 MAX_RAW_FILES = 12
 MAX_FILE_BYTES = 150 * 1024 * 1024       # 150 MB per file
@@ -474,8 +480,9 @@ def analyse_references(
             "palette": all_palette[:6],
         },
         "transitions": {
-            "style": "hard-cut" if pacing == "fast" else "clean-cut",
-            "note": "Hard cuts applied on render; dissolve/xfade adjustment is editable in future phase.",
+            "style": "hard-cut" if pacing == "fast" else "dissolve",
+            "duration": 0.0 if pacing == "fast" else 0.4,
+            "note": "Rendered directly via FFmpeg (xfade/acrossfade for dissolve, fade-black, wipe-left).",
         },
         "captions": {
             "style": "bold-pop" if pacing == "fast" else "clean-rail",
@@ -543,8 +550,12 @@ def update_profile(profile_id: str, updates: dict[str, Any]) -> dict[str, Any] |
             profile["color_grade"]["saturation"] = round(max(0.0, min(2.0, float(c["saturation"]))), 3)
         if "warmth" in c and c["warmth"] in {"warm", "neutral", "cool"}:
             profile["color_grade"]["warmth"] = c["warmth"]
-    if isinstance(updates.get("transitions"), dict) and updates["transitions"].get("style"):
-        profile["transitions"]["style"] = str(updates["transitions"]["style"])[:40]
+    if isinstance(updates.get("transitions"), dict):
+        tr = updates["transitions"]
+        if tr.get("style") in ALLOWED_TRANSITIONS:
+            profile["transitions"]["style"] = tr["style"]
+        if "duration" in tr:
+            profile["transitions"]["duration"] = round(max(0.0, min(1.0, float(tr["duration"]))), 2)
     if isinstance(updates.get("captions"), dict) and updates["captions"].get("style"):
         profile["captions"]["style"] = str(updates["captions"]["style"])[:40]
 
@@ -607,13 +618,141 @@ def _append_edit_log(edit_id: str, line: str) -> None:
         _save_edit_job(job)
 
 
+def _score_video_windows(path: Path, duration: float, window_dur: float) -> list[dict[str, Any]]:
+    """Score candidate time windows by motion energy, visual detail, and exposure.
+
+    Uses lightweight FFmpeg grayscale sampling + NumPy so flat/black/frozen intros
+    are ranked below active, well-exposed footage.
+    """
+    duration = max(0.5, duration)
+    window_dur = max(0.8, min(duration, window_dur))
+    step = max(0.5, window_dur * 0.75)
+
+    with _tmp_frames_dir(path.parent) as tmp:
+        proc = subprocess.run(
+            [
+                "ffmpeg", "-y", "-v", "error",
+                "-i", str(path),
+                "-vf", "fps=2,scale=96:-2",
+                "-frames:v", "120",
+                str(tmp / "s_%03d.png"),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        frames = sorted(tmp.glob("s_*.png"))
+        if proc.returncode != 0 or len(frames) < 2:
+            return [{
+                "start": 0.0,
+                "end": round(window_dur, 2),
+                "score": 0.5,
+                "motion": 0.0,
+                "detail": 0.0,
+                "reason": "Full clip fallback",
+            }]
+
+        grays: list[np.ndarray] = []
+        for fp in frames:
+            with Image.open(fp) as im:
+                grays.append(np.asarray(im.convert("L"), dtype=np.float32) / 255.0)
+
+        fps_actual = len(grays) / duration
+        candidates: list[dict[str, Any]] = []
+        start = 0.0
+        while start + 0.4 < duration and len(candidates) < 24:
+            end = min(duration, start + window_dur)
+            i0 = max(0, min(len(grays) - 1, int(start * fps_actual)))
+            i1 = max(i0 + 1, min(len(grays), int(np.ceil(end * fps_actual))))
+            sub = grays[i0:i1]
+            if not sub:
+                break
+
+            mean_luma = float(np.mean([g.mean() for g in sub]))
+            # Exposure score: peaks near mid-tone 0.48, penalizes pure black/white
+            exposure_score = float(np.clip(1.0 - abs(mean_luma - 0.48) * 2.1, 0.0, 1.0))
+
+            # Visual detail / sharpness proxy via mean spatial gradient magnitude
+            grads = []
+            for g in sub[:: max(1, len(sub) // 3)]:
+                gx = np.abs(np.diff(g, axis=1)).mean() if g.shape[1] > 1 else 0.0
+                gy = np.abs(np.diff(g, axis=0)).mean() if g.shape[0] > 1 else 0.0
+                grads.append(gx + gy)
+            detail = float(np.mean(grads))
+            detail_score = float(np.clip(detail * 12.0, 0.0, 1.0))
+
+            # Motion score from frame-to-frame difference
+            diffs = [float(np.abs(sub[k] - sub[k - 1]).mean()) for k in range(1, len(sub))]
+            motion = float(np.mean(diffs)) if diffs else 0.0
+            motion_score = float(np.clip(motion * 10.0, 0.0, 1.0))
+
+            score = round(0.40 * motion_score + 0.35 * detail_score + 0.25 * exposure_score, 3)
+            if score >= 0.65:
+                reason = "High motion & crisp detail"
+            elif mean_luma < 0.08:
+                reason = "Very dark frame (deprioritised)"
+            elif motion_score >= 0.4:
+                reason = "Good motion energy"
+            elif detail_score >= 0.4:
+                reason = "Strong visual detail"
+            else:
+                reason = "Balanced exposure"
+
+            candidates.append({
+                "start": round(start, 2),
+                "end": round(end, 2),
+                "score": score,
+                "motion": round(motion, 4),
+                "detail": round(detail, 4),
+                "reason": reason,
+            })
+            if end >= duration:
+                break
+            start += step
+
+        return candidates or [{
+            "start": 0.0,
+            "end": round(window_dur, 2),
+            "score": 0.5,
+            "motion": 0.0,
+            "detail": 0.0,
+            "reason": "Full clip fallback",
+        }]
+
+
+def _select_best_non_overlapping(candidates: list[dict[str, Any]], max_count: int = 3) -> list[dict[str, Any]]:
+    ranked = sorted(candidates, key=lambda c: c["score"], reverse=True)
+    picked: list[dict[str, Any]] = []
+    for cand in ranked:
+        if len(picked) >= max_count:
+            break
+        overlaps = any(
+            not (cand["end"] <= p["start"] + 0.15 or cand["start"] >= p["end"] - 0.15)
+            for p in picked
+        )
+        if not overlaps:
+            picked.append(cand)
+    # If the highest-scoring window sat squarely in the middle of a short clip
+    # and blocked both neighbours, allow the next-best window with distinct start/end.
+    if len(picked) < min(2, len(ranked)):
+        for cand in ranked:
+            if cand in picked:
+                continue
+            if all(abs(cand["start"] - p["start"]) >= 0.8 for p in picked):
+                picked.append(cand)
+            if len(picked) >= max_count:
+                break
+    # Keep natural chronological order inside the same clip
+    picked.sort(key=lambda c: c["start"])
+    return picked
+
+
 def create_edit_plan(
     *,
     edit_id: str,
     profile_id: str,
     raw_clips: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Build an editable timeline plan applying a saved Style Profile to raw clips."""
+    """Build an intelligent editable timeline plan applying a saved Style Profile to raw clips."""
     profile = get_profile(profile_id)
     if not profile:
         raise ValueError("Selected style profile was not found.")
@@ -621,46 +760,55 @@ def create_edit_plan(
         raise ValueError("Upload at least 1 raw video clip.")
 
     target_shot = max(1.0, float(profile["pacing"]["target_shot_duration"]))
-    segments: list[dict[str, Any]] = []
-    timeline_cursor = 0.0
+    trans_style = profile.get("transitions", {}).get("style", "clean-cut")
+    if trans_style not in ALLOWED_TRANSITIONS:
+        trans_style = "clean-cut"
+    trans_dur = float(profile.get("transitions", {}).get("duration", 0.35 if trans_style in XFADE_MAP else 0.0))
 
+    raw_segments: list[dict[str, Any]] = []
     for clip in raw_clips:
+        raw_path = (_safe_dir(EDITS_ROOT, edit_id) / "raw" / clip["filename"]).resolve()
         dur = max(0.5, float(clip["meta"]["duration"]))
-        # Split long raw footage into rhythmic shots guided by the reference profile
-        if dur <= target_shot * 1.4:
-            seg_len = round(dur, 2)
-            segments.append({
-                "id": f"seg-{len(segments) + 1:02d}",
+        if dur <= target_shot * 1.4 or not raw_path.exists():
+            chosen = [{
+                "start": 0.0,
+                "end": round(dur, 2),
+                "score": 0.7,
+                "reason": "Full clip fits target shot pacing",
+            }]
+        else:
+            candidates = _score_video_windows(raw_path, dur, target_shot)
+            chosen = _select_best_non_overlapping(candidates, max_count=min(4, max(2, int(dur // target_shot))))
+
+        for c in chosen:
+            seg_len = round(c["end"] - c["start"], 2)
+            raw_segments.append({
                 "clip_file": clip["filename"],
                 "original_name": clip["original_name"],
-                "source_start": 0.0,
-                "source_end": round(dur, 2),
+                "source_start": c["start"],
+                "source_end": c["end"],
                 "duration": seg_len,
-                "timeline_start": round(timeline_cursor, 2),
                 "has_audio": clip["meta"]["has_audio"],
-                "transition": profile["transitions"]["style"],
+                "transition": trans_style,
+                "transition_duration": round(trans_dur, 2),
+                "score": c["score"],
+                "reason": c["reason"],
             })
-            timeline_cursor += seg_len
-        else:
-            start = 0.0
-            part = 1
-            while start + 0.5 < dur and part <= 6:
-                end = min(dur, start + target_shot)
-                seg_len = round(end - start, 2)
-                segments.append({
-                    "id": f"seg-{len(segments) + 1:02d}",
-                    "clip_file": clip["filename"],
-                    "original_name": clip["original_name"],
-                    "source_start": round(start, 2),
-                    "source_end": round(end, 2),
-                    "duration": seg_len,
-                    "timeline_start": round(timeline_cursor, 2),
-                    "has_audio": clip["meta"]["has_audio"],
-                    "transition": profile["transitions"]["style"],
-                })
-                timeline_cursor += seg_len
-                start = end
-                part += 1
+
+    # Place highest-scoring shot first as the hook when multiple clips exist
+    if len(raw_segments) > 1:
+        best_idx = max(range(len(raw_segments)), key=lambda i: raw_segments[i]["score"])
+        if best_idx > 0:
+            hook = raw_segments.pop(best_idx)
+            raw_segments.insert(0, hook)
+
+    segments: list[dict[str, Any]] = []
+    cursor = 0.0
+    for idx, seg in enumerate(raw_segments, start=1):
+        seg["id"] = f"seg-{idx:02d}"
+        seg["timeline_start"] = round(cursor, 2)
+        segments.append(seg)
+        cursor += seg["duration"]
 
     job: dict[str, Any] = {
         "edit_id": edit_id,
@@ -668,20 +816,22 @@ def create_edit_plan(
         "profile_name": profile["name"],
         "status": "planned",
         "progress": 10,
-        "stage": "Edit plan ready — review or export",
+        "stage": "Edit plan ready — review, reorder, trim, or export",
         "error": None,
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
         "raw_clips": raw_clips,
         "segments": segments,
-        "total_duration": round(timeline_cursor, 2),
+        "total_duration": round(cursor, 2),
         "aspect_ratio": profile["aspect_ratio"],
         "resolution": "1080p",
         "color_grade": profile["color_grade"],
+        "transition_style": trans_style,
+        "transition_duration": round(trans_dur, 2),
         "output": None,
         "logs": [
-            f"Applied style profile '{profile['name']}' (target shot {target_shot}s, {profile['pacing']['label']} pacing).",
-            f"Generated {len(segments)} editable timeline segments ({round(timeline_cursor, 2)}s total).",
+            f"Applied style profile '{profile['name']}' (target shot {target_shot}s, {profile['pacing']['label']}, transition={trans_style}).",
+            f"Intelligently selected {len(segments)} segments ({round(cursor, 2)}s total) using motion/detail/exposure scoring.",
         ],
     }
 
@@ -763,6 +913,9 @@ def queue_edit_render(
                 "timeline_start": round(cursor, 2),
                 "has_audio": allowed_files[fname]["meta"]["has_audio"],
                 "transition": str(seg.get("transition", "clean-cut"))[:30],
+                "transition_duration": round(max(0.0, min(1.0, float(seg.get("transition_duration", 0.35)))), 2),
+                "score": seg.get("score"),
+                "reason": seg.get("reason", ""),
             })
             cursor += dur
         job["segments"] = cleaned
@@ -773,10 +926,12 @@ def queue_edit_render(
     if resolution in RESOLUTION_SCALES:
         job["resolution"] = resolution
 
-    # Refresh color grade from profile if still present
+    # Refresh color grade & transition defaults from profile if still present
     profile = get_profile(job["profile_id"])
     if profile:
         job["color_grade"] = profile["color_grade"]
+        job["transition_style"] = profile.get("transitions", {}).get("style", "clean-cut")
+        job["transition_duration"] = float(profile.get("transitions", {}).get("duration", 0.35))
 
     job["status"] = "queued"
     job["progress"] = 15
@@ -815,10 +970,17 @@ def _run_edit_render(edit_id: str) -> None:
         eq_b = float(grade.get("brightness", 0.0))
         eq_c = float(grade.get("contrast", 1.0))
         eq_s = float(grade.get("saturation", 1.0))
+        warmth = grade.get("warmth", "neutral")
+        cb_filter = ""
+        if warmth == "warm":
+            cb_filter = ",colorbalance=rs=0.06:gs=0.01:bs=-0.06:rm=0.08:gm=0.02:bm=-0.08:rh=0.04:bh=-0.04"
+        elif warmth == "cool":
+            cb_filter = ",colorbalance=rs=-0.06:gs=0.0:bs=0.06:rm=-0.08:gm=0.0:bm=0.08:rh=-0.04:bh=0.04"
         vf = (
             f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,"
             f"crop={out_w}:{out_h},"
-            f"eq=brightness={eq_b:.3f}:contrast={eq_c:.3f}:saturation={eq_s:.3f},"
+            f"eq=brightness={eq_b:.3f}:contrast={eq_c:.3f}:saturation={eq_s:.3f}"
+            f"{cb_filter},"
             f"fps=30,format=yuv420p"
         )
 
@@ -864,26 +1026,73 @@ def _run_edit_render(edit_id: str) -> None:
             pct = 20 + int(65 * (idx / len(segments)))
             _update_edit_job(edit_id, progress=pct, stage=f"Rendered segment {idx} of {len(segments)}")
 
-        _update_edit_job(edit_id, progress=90, stage="Concatenating final MP4")
-        concat_list = parts_dir / "concat.txt"
-        concat_lines = [f"file '{p.as_posix()}'" for p in part_files]
-        concat_list.write_text("\n".join(concat_lines), encoding="utf-8")
-
+        _update_edit_job(edit_id, progress=88, stage="Applying transitions and exporting MP4")
         final_mp4 = out_dir / "export.mp4"
-        proc = subprocess.run(
-            [
-                "ffmpeg", "-y", "-v", "error",
-                "-f", "concat", "-safe", "0",
-                "-i", str(concat_list),
-                "-c", "copy",
-                "-movflags", "+faststart",
-                str(final_mp4),
-            ],
-            capture_output=True,
-            text=True,
-        )
+        use_xfade = any(s.get("transition") in XFADE_MAP for s in segments[:-1]) and len(part_files) > 1
+
+        if use_xfade:
+            _append_edit_log(edit_id, "Applying real FFmpeg xfade/acrossfade transitions...")
+            inputs: list[str] = []
+            for p in part_files:
+                inputs.extend(["-i", str(p)])
+
+            part_durs = [max(0.4, probe_video(p)["duration"]) for p in part_files]
+            v_filters: list[str] = []
+            a_filters: list[str] = []
+            v_curr = "0:v"
+            a_curr = "0:a"
+            running_dur = part_durs[0]
+
+            for i in range(1, len(part_files)):
+                prev_seg = segments[i - 1]
+                t_style = prev_seg.get("transition", "clean-cut")
+                xf_name = XFADE_MAP.get(t_style, "fade")
+                req_d = float(prev_seg.get("transition_duration") or job.get("transition_duration") or 0.35)
+                if t_style not in XFADE_MAP:
+                    req_d = 0.04  # near-instant cut inside xfade chain
+                td = max(0.04, min(req_d, running_dur * 0.4, part_durs[i] * 0.4))
+                offset = max(0.0, running_dur - td)
+                v_out = f"v{i}"
+                a_out = f"a{i}"
+                v_filters.append(f"[{v_curr}][{i}:v]xfade=transition={xf_name}:duration={td:.3f}:offset={offset:.3f}[{v_out}]")
+                a_filters.append(f"[{a_curr}][{i}:a]acrossfade=d={td:.3f}:c1=tri:c2=tri[{a_out}]")
+                v_curr = v_out
+                a_curr = a_out
+                running_dur = offset + part_durs[i]
+
+            fc = ";".join(v_filters + a_filters)
+            proc = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error",
+                    *inputs,
+                    "-filter_complex", fc,
+                    "-map", f"[{v_curr}]", "-map", f"[{a_curr}]",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k",
+                    "-movflags", "+faststart",
+                    str(final_mp4),
+                ],
+                capture_output=True,
+                text=True,
+            )
+        else:
+            concat_list = parts_dir / "concat.txt"
+            concat_lines = [f"file '{p.as_posix()}'" for p in part_files]
+            concat_list.write_text("\n".join(concat_lines), encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error",
+                    "-f", "concat", "-safe", "0",
+                    "-i", str(concat_list),
+                    "-c", "copy",
+                    "-movflags", "+faststart",
+                    str(final_mp4),
+                ],
+                capture_output=True,
+                text=True,
+            )
         if proc.returncode != 0 or not final_mp4.exists():
-            raise RuntimeError(f"Concatenation failed: {(proc.stderr or '')[-400:]}")
+            raise RuntimeError(f"Transition/export failed: {(proc.stderr or '')[-400:]}")
 
         shutil.rmtree(parts_dir, ignore_errors=True)
         meta = probe_video(final_mp4)

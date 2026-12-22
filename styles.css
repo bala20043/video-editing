@@ -104,3 +104,10 @@
 .sp-edit-grid label { display: flex; flex-direction: column; gap: 4px; color: #9ea89e; font-size: 9px; }
 .sp-edit-grid input, .sp-edit-grid select { background: #131614; border: 1px solid #303630; border-radius: 5px; padding: 6px 8px; color: #edf2ec; font-size: 10px; }
 .dialog-export:not([hidden]) { display: inline-flex; justify-content: center; text-decoration: none; opacity: 1; cursor: pointer; }
+.seg-inspector[hidden] { display: none; }
+.seg-inspector { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 11px; border: 1px solid #2e382e; border-radius: 7px; background: #141914; font-size: 9px; color: #c7d2c6; }
+.seg-inspector strong { color: var(--green); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg-inspector label { display: inline-flex; align-items: center; gap: 5px; color: #9ea89e; }
+.seg-inspector input, .seg-inspector select { width: 78px; background: #101311; border: 1px solid #303830; border-radius: 4px; padding: 4px 6px; color: #eef3ec; font-size: 9px; }
+.seg-inspector select { width: 112px; }
+.seg-score { margin-left: auto; color: #dbe9cd; font-size: 9px; }

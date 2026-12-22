@@ -155,6 +155,115 @@ class StyleEditingAPITests(unittest.TestCase):
         self.assertEqual(del_res.status_code, 200)
         self.assertTrue(del_res.json()["deleted"])
 
+    def test_intelligent_footage_selection_prefers_active_over_black(self) -> None:
+        clip = self.tmp_dir / "black_then_active.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=320x240:r=15:d=2.5",
+            "-f", "lavfi", "-i", "testsrc=duration=2.5:size=320x240:rate=15",
+            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+            "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            str(clip),
+        ], check=True)
+        windows = svc._score_video_windows(clip, duration=5.0, window_dur=1.8)
+        self.assertGreaterEqual(len(windows), 2)
+        dark = windows[0]
+        active = windows[-1]
+        self.assertGreater(active["score"], dark["score"], f"Expected active > dark: {windows}")
+
+    def test_dissolve_xfade_transition_render_reduces_duration(self) -> None:
+        ref = self.tmp_dir / "ref_d.mp4"
+        c1 = self.tmp_dir / "c1.mp4"
+        c2 = self.tmp_dir / "c2.mp4"
+        _make_sample_mp4(ref, duration=2.0, with_audio=True)
+        _make_sample_mp4(c1, duration=2.0, with_audio=True)
+        _make_sample_mp4(c2, duration=2.0, with_audio=False)
+
+        with ref.open("rb") as f:
+            prof = self.client.post("/api/style/analyse", data={"profile_name": "Dissolve Test"}, files={"references": ("ref_d.mp4", f, "video/mp4")}).json()
+        pid = prof["profile_id"]
+        self.client.patch(f"/api/style/profiles/{pid}", json={"transitions": {"style": "dissolve", "duration": 0.5}})
+
+        with c1.open("rb") as f1, c2.open("rb") as f2:
+            plan = self.client.post(
+                "/api/style/edits/plan",
+                data={"profile_id": pid},
+                files=[("raw_clips", ("c1.mp4", f1, "video/mp4")), ("raw_clips", ("c2.mp4", f2, "video/mp4"))],
+            ).json()
+        eid = plan["edit_id"]
+
+        # Send explicit 2 segments with dissolve 0.5s -> expected duration ~3.5s (vs 4.0s hard cut)
+        segs = [
+            {"clip_file": plan["raw_clips"][0]["filename"], "source_start": 0.0, "source_end": 2.0, "transition": "dissolve", "transition_duration": 0.5},
+            {"clip_file": plan["raw_clips"][1]["filename"], "source_start": 0.0, "source_end": 2.0, "transition": "clean-cut", "transition_duration": 0.0},
+        ]
+        ren = self.client.post(f"/api/style/edits/{eid}/render", json={"segments": segs, "aspect_ratio": "16:9", "resolution": "720p"})
+        self.assertEqual(ren.status_code, 202)
+        job = self._wait_edit(eid)
+        self.assertEqual(job["status"], "completed", job)
+        self.assertLess(job["output"]["duration"], 3.85, f"Expected xfade overlap < 3.85s, got {job['output']['duration']}")
+        self.assertGreater(job["output"]["duration"], 3.1)
+
+    def test_warm_vs_cool_grade_shifts_color_balance(self) -> None:
+        import numpy as np
+        from PIL import Image
+
+        gray = self.tmp_dir / "gray.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=#808080:s=320x240:r=15:d=1.5",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(gray),
+        ], check=True)
+
+        rb_diffs: dict[str, float] = {}
+        for warmth in ("warm", "cool"):
+            with gray.open("rb") as f:
+                prof = self.client.post("/api/style/analyse", data={"profile_name": warmth}, files={"references": ("gray.mp4", f, "video/mp4")}).json()
+            pid = prof["profile_id"]
+            self.client.patch(f"/api/style/profiles/{pid}", json={"color_grade": {"warmth": warmth, "brightness": 0.0, "contrast": 1.0, "saturation": 1.0}, "transitions": {"style": "hard-cut", "duration": 0.0}})
+            with gray.open("rb") as f:
+                plan = self.client.post("/api/style/edits/plan", data={"profile_id": pid}, files={"raw_clips": ("gray.mp4", f, "video/mp4")}).json()
+            eid = plan["edit_id"]
+            self.client.post(f"/api/style/edits/{eid}/render", json={"aspect_ratio": "16:9", "resolution": "720p"})
+            job = self._wait_edit(eid)
+            self.assertEqual(job["status"], "completed", job)
+            out_mp4 = svc.get_edit_output_file(eid)
+            frame_png = self.tmp_dir / f"{warmth}.png"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "0.5", "-i", str(out_mp4), "-frames:v", "1", str(frame_png)], check=True)
+            rgb = np.asarray(Image.open(frame_png).convert("RGB"), dtype=np.float32) / 255.0
+            rb_diffs[warmth] = float(rgb[:, :, 0].mean() - rgb[:, :, 2].mean())
+
+        self.assertGreater(rb_diffs["warm"], rb_diffs["cool"], f"Expected warm R-B > cool R-B: {rb_diffs}")
+
+    def test_timeline_trim_and_reorder_change_export_duration(self) -> None:
+        clip = self.tmp_dir / "trim_src.mp4"
+        _make_sample_mp4(clip, duration=4.0, with_audio=False)
+        with clip.open("rb") as f:
+            prof = self.client.post("/api/style/analyse", data={"profile_name": "Trim Test"}, files={"references": ("trim_src.mp4", f, "video/mp4")}).json()
+        pid = prof["profile_id"]
+        self.client.patch(f"/api/style/profiles/{pid}", json={"transitions": {"style": "hard-cut", "duration": 0.0}})
+        with clip.open("rb") as f:
+            plan = self.client.post("/api/style/edits/plan", data={"profile_id": pid}, files={"raw_clips": ("trim_src.mp4", f, "video/mp4")}).json()
+        eid = plan["edit_id"]
+        segs = [
+            {"clip_file": plan["raw_clips"][0]["filename"], "source_start": 1.0, "source_end": 2.2, "transition": "hard-cut", "transition_duration": 0.0},
+            {"clip_file": plan["raw_clips"][0]["filename"], "source_start": 0.0, "source_end": 1.0, "transition": "hard-cut", "transition_duration": 0.0},
+        ]
+        self.client.post(f"/api/style/edits/{eid}/render", json={"segments": segs, "aspect_ratio": "1:1", "resolution": "720p"})
+        job = self._wait_edit(eid)
+        self.assertEqual(job["status"], "completed", job)
+        self.assertAlmostEqual(job["output"]["duration"], 2.2, delta=0.25)
+
+    def _wait_edit(self, edit_id: str, timeout: float = 40.0) -> dict:
+        deadline = time.time() + timeout
+        job = {}
+        while time.time() < deadline:
+            job = self.client.get(f"/api/style/edits/{edit_id}").json()
+            if job.get("status") in {"completed", "failed"}:
+                return job
+            time.sleep(0.4)
+        return job
+
 
 if __name__ == "__main__":
     unittest.main()
