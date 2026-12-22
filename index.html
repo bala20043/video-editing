@@ -14,6 +14,7 @@
   <script src="app.js" defer></script>
   <script src="multitrack.js" defer></script>
   <script src="auto_edit.js" defer></script>
+  <script src="assistant.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -312,6 +313,39 @@
               <div class="vc-progress-track mt-exp-track"><div class="vc-progress-fill" id="mtExportFill"></div></div>
               <a id="mtExportDownload" class="button button-primary" hidden download>↓ Download MP4</a>
               <button type="button" class="button button-quiet" id="mtExportPreviewBtn" hidden>▶ Play Export</button>
+            </div>
+          </section>
+
+          <section class="panel ast-panel" id="astPanel" aria-label="AI Editing Assistant">
+            <div class="panel-heading">
+              <div>
+                <div class="section-kicker">AI EDITING ASSISTANT · ENGLISH &amp; TAMIL</div>
+                <h2>Edit your timeline with natural language</h2>
+              </div>
+              <span class="count-pill" id="astModeBadge">Local fallback</span>
+            </div>
+            <div class="ast-messages" id="astMessages">
+              <div class="ast-msg assistant">Ask me to edit the timeline in English or Tamil. I'll preview every change before applying it.</div>
+            </div>
+            <div class="ast-preview" id="astPreview" hidden>
+              <strong id="astPreviewTitle">Proposed changes</strong>
+              <ul id="astPreviewList"></ul>
+              <div class="ast-preview-actions">
+                <button type="button" class="button button-primary" id="astApplyBtn">✓ Apply to Timeline</button>
+                <button type="button" class="button button-quiet" id="astCancelBtn">× Cancel</button>
+              </div>
+            </div>
+            <div class="prompt-suggestions ast-chips">
+              <span>TRY</span>
+              <button type="button" data-ast-prompt="add title Welcome to FrameLab">Add title</button>
+              <button type="button" data-ast-prompt="fade in out">Fade in &amp; out</button>
+              <button type="button" data-ast-prompt="volume 50%">Volume 50%</button>
+              <button type="button" data-ast-prompt="split at 2s">Split at 2s</button>
+              <button type="button" data-ast-prompt="தலைப்பு வணக்கம் பிரேம்லேப்">தலைப்பு (TA)</button>
+            </div>
+            <div class="ast-input-row">
+              <input type="text" id="astInput" maxlength="600" placeholder="e.g. trim clip 1 to 2s · move clip 1 to V2 · ஒலி 50% · தலைப்பு வணக்கம்">
+              <button type="button" class="button button-primary" id="astSendBtn">✦ Plan Edit</button>
             </div>
           </section>
         </section>

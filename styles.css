@@ -169,3 +169,18 @@
 .ae-report { background: #131614; border: 1px solid #2b332b; border-radius: 7px; padding: 10px; font-size: 9px; color: #c7d4c6; display: grid; gap: 5px; max-height: 170px; overflow: auto; }
 .ae-report strong { color: var(--green); }
 .ae-report-row { padding: 4px 6px; border-radius: 4px; background: #191f19; border: 1px solid #293229; }
+
+/* Phase 5: AI Editing Assistant Panel inside Multi-Track Studio */
+#astPreview[hidden] { display: none; }
+.ast-panel { margin-top: 12px; display: grid; gap: 10px; }
+.ast-messages { display: grid; gap: 6px; max-height: 150px; overflow: auto; padding: 8px; border: 1px solid #262e26; border-radius: 7px; background: #121613; }
+.ast-msg { padding: 7px 10px; border-radius: 6px; font-size: 10px; line-height: 1.45; }
+.ast-msg.user { background: #1e281b; border: 1px solid #35472f; color: #e5f3d8; justify-self: end; max-width: 82%; }
+.ast-msg.assistant { background: #181c19; border: 1px solid #2a312a; color: #cbd6ca; justify-self: start; max-width: 90%; }
+.ast-msg.error { background: #291916; border: 1px solid #6b3f36; color: #f0beb4; }
+.ast-preview { padding: 10px 12px; border: 1px solid #486336; border-left: 3px solid var(--green); border-radius: 7px; background: #171f15; display: grid; gap: 8px; font-size: 10px; }
+.ast-preview ul { margin: 0; padding-left: 18px; color: #dce8d4; display: grid; gap: 3px; }
+.ast-preview-actions { display: flex; gap: 7px; }
+.ast-input-row { display: flex; gap: 8px; }
+.ast-input-row input { flex: 1; background: #121613; border: 1px solid #303830; border-radius: 7px; padding: 10px 12px; color: #eff4ee; font-size: 11px; outline: none; }
+.ast-input-row input:focus { border-color: var(--green); }

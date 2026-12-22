@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.api.auto_editing import router as auto_edit_router
+from app.api.editing_assistant import router as assistant_router
 from app.api.multitrack_editor import router as multitrack_router
 from app.api.style_editing import router as style_editing_router
 from app.api.video_creation import router as video_creation_router
@@ -37,6 +38,7 @@ app.include_router(video_creation_router)
 app.include_router(style_editing_router)
 app.include_router(multitrack_router)
 app.include_router(auto_edit_router)
+app.include_router(assistant_router)
 
 
 @app.get("/health")
@@ -77,3 +79,8 @@ def serve_multitrack_js():
 @app.get("/auto_edit.js")
 def serve_auto_edit_js():
     return FileResponse(REPO_ROOT / "auto_edit.js", media_type="application/javascript")
+
+
+@app.get("/assistant.js")
+def serve_assistant_js():
+    return FileResponse(REPO_ROOT / "assistant.js", media_type="application/javascript")

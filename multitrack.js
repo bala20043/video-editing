@@ -698,5 +698,23 @@
       suppressAutoCreate = false;
     }
   };
+
+  // Hooks for Phase 5 AI Editing Assistant (with Undo/Redo snapshot support)
+  window.FrameLabSaveMultiTrack = saveProject;
+  window.FrameLabGetMultiTrackState = () => ({
+    project_id: project?.project_id || null,
+    selected_clip_id: selectedClipId,
+    playhead,
+  });
+  window.FrameLabApplyMultiTrackProject = (updatedProject) => {
+    if (!updatedProject) return;
+    snapshot();
+    project = updatedProject;
+    if (!project.clips.some(c => c.id === selectedClipId)) {
+      selectedClipId = project.clips[0]?.id || null;
+    }
+    renderAll();
+    refreshProjectList();
+  };
 })();
 
