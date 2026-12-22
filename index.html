@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
   <script src="multitrack.js" defer></script>
+  <script src="auto_edit.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -21,6 +22,7 @@
       <div class="side-label">WORKSPACE</div>
       <nav class="nav-list">
         <button class="nav-item active" data-nav="Editor" aria-current="page"><span class="nav-icon" aria-hidden="true">▣</span>Editor</button>
+        <button class="nav-item" data-nav="AI Auto Edit"><span class="nav-icon" aria-hidden="true">⚡</span>AI Auto Edit</button>
         <button class="nav-item" data-nav="Multi-Track Studio"><span class="nav-icon" aria-hidden="true">▤</span>Multi-Track Studio</button>
         <button class="nav-item" data-nav="AI Video Creation"><span class="nav-icon" aria-hidden="true">✦</span>AI Video Creation</button>
         <button class="nav-item" data-nav="Media Library"><span class="nav-icon" aria-hidden="true">▤</span>Media Library</button>
@@ -105,6 +107,89 @@
           <div class="timeline-footer"><span><span class="legend-dot"></span> Select a media clip to add it to the timeline</span><span>Timeline copies reference source media · Independent editing is planned for Phase 5</span></div>
         </section>
         </div>
+
+        <section class="vc-view" id="autoEditView" hidden aria-label="AI Auto Edit">
+          <div class="intro-row">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> AI AUTOMATIC VIDEO EDITING</div>
+              <h1>Turn raw footage into an <em>editable edit.</em></h1>
+              <p>Automatically skips black frames &amp; silence, ranks the best moments, adds music/transitions/title, and opens in Multi-Track Studio.</p>
+            </div>
+            <div class="vc-engine-badge" id="aeCapabilityBadge"><span class="status-dot"></span><span>Loading planner…</span></div>
+          </div>
+
+          <div class="vc-grid">
+            <section class="panel">
+              <div class="panel-heading"><div><div class="section-kicker">01 — FOOTAGE &amp; DIRECTION</div><h2>Configure automatic edit</h2></div></div>
+
+              <div class="vc-field">
+                <div class="vc-label-row">
+                  <label for="aeVideoInput">Raw video clips (required)</label>
+                  <button type="button" class="text-button" id="aeVideoBrowse">＋ Upload videos</button>
+                </div>
+                <input type="file" id="aeVideoInput" accept=".mp4,.mov,.mkv,.webm" multiple hidden>
+                <div class="vc-media-chips" id="aeVideoChips"><span class="vc-muted-hint">No raw videos uploaded yet.</span></div>
+              </div>
+
+              <div class="vc-field">
+                <div class="vc-label-row">
+                  <label for="aeMusicInput">Background music (optional)</label>
+                  <button type="button" class="text-button" id="aeMusicBrowse">＋ Upload music</button>
+                </div>
+                <input type="file" id="aeMusicInput" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
+                <div class="vc-media-chips" id="aeMusicChip"><span class="vc-muted-hint">Optional MP3, WAV, M4A, OGG, or FLAC track.</span></div>
+              </div>
+
+              <div class="vc-field">
+                <label for="aeInstruction">Editing instruction</label>
+                <textarea id="aeInstruction" rows="3" maxlength="500" placeholder="e.g. Fast-paced energetic highlight reel with smooth fades…"></textarea>
+                <div class="prompt-suggestions ae-presets">
+                  <span>TRY</span>
+                  <button type="button" data-ae-preset="Fast-paced energetic highlight reel">Fast reel</button>
+                  <button type="button" data-ae-preset="Cinematic smooth highlight story">Cinematic</button>
+                  <button type="button" data-ae-preset="Calm clean explainer with hard cuts">Calm hard-cut</button>
+                </div>
+              </div>
+
+              <div class="vc-controls-grid">
+                <div class="vc-field"><label for="aeTargetDur">Target duration (s)</label><input type="number" id="aeTargetDur" min="3" max="180" value="8"></div>
+                <div class="vc-field"><label for="aeAspect">Aspect ratio</label><select id="aeAspect"><option value="16:9">16:9 Landscape</option><option value="9:16">9:16 Vertical</option><option value="1:1">1:1 Square</option></select></div>
+                <div class="vc-field"><label for="aeRes">Resolution</label><select id="aeRes"><option value="720p">720p (fast)</option><option value="1080p">1080p</option></select></div>
+                <div class="vc-field ae-check-wrap"><label class="vc-toggle"><input type="checkbox" id="aeIncludeTitle" checked><span>Add opening title (T2)</span></label></div>
+              </div>
+
+              <div class="vc-hint" id="aeSubtitleNote" hidden></div>
+
+              <div class="panel-footer vc-submit-row">
+                <span class="subtle-note">Generates a real Multi-Track Studio project.</span>
+                <button type="button" class="button button-primary" id="aeGenerateBtn">⚡ &nbsp;Create Auto Edit</button>
+              </div>
+            </section>
+
+            <section class="panel vc-output-panel">
+              <div class="panel-heading"><div><div class="section-kicker">02 — ANALYSIS &amp; OUTPUT</div><h2>Result</h2></div><span class="count-pill" id="aeStatusPill">Idle</span></div>
+
+              <div class="vc-progress-card">
+                <div class="vc-progress-head"><strong id="aeStageText">Ready to analyse &amp; edit</strong><span id="aeProgressPct">0%</span></div>
+                <div class="vc-progress-track"><div class="vc-progress-fill" id="aeProgressFill"></div></div>
+                <div class="vc-job-meta"><span id="aeProjectId">No project yet</span><span id="aePlannerMode"></span></div>
+                <div class="vc-error" id="aeErrorBox" hidden role="alert"></div>
+              </div>
+
+              <div class="vc-preview-stage">
+                <div class="preview-empty" id="aePreviewEmpty"><div class="preview-play">▶</div><strong>Auto-edited video preview</strong><span>Upload footage and click Create Auto Edit</span></div>
+                <video id="aePreviewVideo" controls playsinline preload="metadata" hidden></video>
+              </div>
+
+              <div class="vc-output-actions ae-actions">
+                <button type="button" class="button button-quiet" id="aeOpenStudioBtn" disabled>▤ &nbsp;Open in Multi-Track Studio</button>
+                <a class="button button-primary vc-download-btn disabled" id="aeDownloadBtn" aria-disabled="true" download>↓ &nbsp;Download MP4</a>
+              </div>
+
+              <div class="ae-report" id="aeReport" hidden></div>
+            </section>
+          </div>
+        </section>
 
         <section class="vc-view" id="multitrackView" hidden aria-label="Multi-Track Studio">
           <div class="mt-header">

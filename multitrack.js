@@ -427,6 +427,7 @@
     if (b) b.textContent = '▶ Play';
   }
 
+  let suppressAutoCreate = false;
   // Wire nav hook so opening Multi-Track Studio initializes cleanly
   $$('.nav-item').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -436,10 +437,11 @@
         if ($('#editorView')) $('#editorView').hidden = true;
         if ($('#aiCreationView')) $('#aiCreationView').hidden = true;
         if ($('#styleProfilesView')) $('#styleProfilesView').hidden = true;
+        if ($('#autoEditView')) $('#autoEditView').hidden = true;
         if ($('#navNotice')) $('#navNotice').hidden = true;
         mtView.hidden = false;
         refreshProjectList();
-        if (!project) createNewProject();
+        if (!project && !suppressAutoCreate) createNewProject();
       } else {
         mtView.hidden = true;
         stopPlayback();
@@ -681,5 +683,20 @@
       toast('Export failed', err.message, true);
     }
   });
+
+  // Allow Phase 4 AI Auto Edit to open any generated project straight inside Multi-Track Studio
+  window.FrameLabOpenMultiTrack = async (projectId) => {
+    suppressAutoCreate = true;
+    try {
+      const navBtn = $('[data-nav="Multi-Track Studio"]');
+      if (navBtn) navBtn.click();
+      if (projectId) {
+        await openProject(projectId);
+        await refreshProjectList();
+      }
+    } finally {
+      suppressAutoCreate = false;
+    }
+  };
 })();
 
