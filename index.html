@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,6 +20,7 @@
       <div class="side-label">WORKSPACE</div>
       <nav class="nav-list">
         <button class="nav-item active" data-nav="Editor" aria-current="page"><span class="nav-icon" aria-hidden="true">▣</span>Editor</button>
+        <button class="nav-item" data-nav="AI Video Creation"><span class="nav-icon" aria-hidden="true">✦</span>AI Video Creation</button>
         <button class="nav-item" data-nav="Media Library"><span class="nav-icon" aria-hidden="true">▤</span>Media Library</button>
         <button class="nav-item" data-nav="Style Profiles"><span class="nav-icon" aria-hidden="true">✳</span>Style Profiles</button>
       </nav>
@@ -39,6 +41,7 @@
       </header>
       <div class="page-content">
         <div class="coming-soon-banner" id="navNotice" role="status" hidden><strong id="navNoticeTitle"></strong><span id="navNoticeText"></span></div>
+        <div id="editorView">
         <section class="intro-row">
           <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR CREATIVE WORKSPACE</div><h1>Make something <em>amazing.</em></h1><p>Build your edit manually or let AI learn a style from your references.</p></div>
           <div class="mode-switch" role="group" aria-label="Editing mode"><button class="mode-button selected" data-mode="ai" aria-pressed="true"><span aria-hidden="true">✦</span> AI Auto Edit</button><button class="mode-button" data-mode="manual" aria-pressed="false"><span aria-hidden="true">▤</span> Manual Edit</button></div>
@@ -85,6 +88,149 @@
             <div class="timeline-scroll" id="timelineScroll"><div class="timeline-content" id="timelineContent"><div class="ruler"><span>00:00</span><span>00:05</span><span>00:10</span><span>00:15</span><span>00:20</span><span>00:25</span><span>00:30</span></div><div class="track-lane main-lane" data-track="V1"><div class="lane-empty">Drop a clip here to start your edit</div></div><div class="track-lane" data-track="V2"><span class="lane-placeholder">Overlay video</span></div><div class="track-lane" data-track="V3"><span class="lane-placeholder">Additional video</span></div><div class="track-lane audio-lane" data-track="A1"><span class="lane-placeholder">Main audio</span></div><div class="track-lane audio-lane" data-track="A2"><span class="lane-placeholder">Background music</span></div><div class="track-lane audio-lane" data-track="A3"><span class="lane-placeholder">Sound effects</span></div><div class="track-lane text-lane" data-track="T1"><span class="lane-placeholder">Captions</span></div><div class="track-lane text-lane" data-track="T2"><span class="lane-placeholder">Titles</span></div><div class="playhead" id="playhead"><span></span></div></div></div></div>
           <div class="timeline-footer"><span><span class="legend-dot"></span> Select a media clip to add it to the timeline</span><span>Timeline copies reference source media · Independent editing is planned for Phase 5</span></div>
         </section>
+        </div>
+
+        <section class="vc-view" id="aiCreationView" hidden aria-label="AI Video Creation">
+          <div class="intro-row vc-intro">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> AI VIDEO CREATION</div>
+              <h1>Create videos from <em>your script.</em></h1>
+              <p>Powered locally by Motion Educator, Edge TTS narration, and FFmpeg — no terminal needed.</p>
+            </div>
+            <div class="vc-engine-badge" id="vcEngineBadge"><span class="status-dot"></span><span>Connecting to backend…</span></div>
+          </div>
+
+          <div class="vc-grid">
+            <section class="panel vc-form-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="section-kicker">01 — SCRIPT &amp; SETTINGS</div>
+                  <h2>Configure your video</h2>
+                  <p id="vcProviderNote">Write a topic and narration script. Rendered into an isolated workspace.</p>
+                </div>
+              </div>
+
+              <div class="vc-field">
+                <label for="vcTopic">Video topic or title</label>
+                <input type="text" id="vcTopic" maxlength="160" placeholder="e.g. How GPS finds your location in seconds">
+              </div>
+
+              <div class="vc-field">
+                <div class="vc-label-row">
+                  <label for="vcScript">Narration script</label>
+                  <span class="vc-counter" id="vcScriptMeta">0 words · ~0s</span>
+                </div>
+                <textarea id="vcScript" maxlength="4000" rows="6" placeholder="Write or edit the exact narration script to be spoken in the video…"></textarea>
+              </div>
+
+              <div class="vc-controls-grid">
+                <div class="vc-field">
+                  <label for="vcAspectRatio">Aspect ratio</label>
+                  <select id="vcAspectRatio">
+                    <option value="16:9">Landscape (16:9)</option>
+                    <option value="9:16">Vertical Reel (9:16)</option>
+                    <option value="1:1">Square (1:1)</option>
+                  </select>
+                </div>
+                <div class="vc-field">
+                  <label for="vcLanguage">Language</label>
+                  <select id="vcLanguage">
+                    <option value="en">English</option>
+                    <option value="ta">Tamil (தமிழ்)</option>
+                  </select>
+                </div>
+                <div class="vc-field">
+                  <label for="vcVoice">Narration voice</label>
+                  <select id="vcVoice">
+                    <option value="en-US-AriaNeural">Aria (English US · Female)</option>
+                  </select>
+                </div>
+                <div class="vc-field">
+                  <label for="vcTemplate">Style / Template</label>
+                  <select id="vcTemplate">
+                    <option value="glass">Graphite Glass</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="vc-field">
+                <div class="vc-label-row">
+                  <label for="vcMediaInput">Optional media (images)</label>
+                  <button type="button" class="text-button" id="vcMediaBrowse">＋ Upload media</button>
+                </div>
+                <input type="file" id="vcMediaInput" accept=".png,.jpg,.jpeg,.webp,.mp4,.mov,.webm" multiple hidden>
+                <div class="vc-media-chips" id="vcMediaChips">
+                  <span class="vc-muted-hint">No media uploaded — animated template visuals will be used.</span>
+                </div>
+              </div>
+
+              <div class="vc-toggles">
+                <label class="vc-toggle"><input type="checkbox" id="vcMusic" checked><span>Include background music (auto-ducked under voice)</span></label>
+                <label class="vc-toggle"><input type="checkbox" id="vcTextOverlays" checked><span>Include on-screen text overlays</span></label>
+              </div>
+
+              <div class="panel-footer vc-submit-row">
+                <span class="subtle-note">Each generation saves in its own isolated folder.</span>
+                <button type="button" class="button button-primary" id="vcGenerateBtn">✦ &nbsp;Generate Video <span class="button-arrow">→</span></button>
+              </div>
+            </section>
+
+            <section class="panel vc-output-panel">
+              <div class="panel-heading">
+                <div>
+                  <div class="section-kicker">02 — PREVIEW &amp; STATUS</div>
+                  <h2>Rendered output</h2>
+                </div>
+                <span class="count-pill" id="vcStatusPill">Idle</span>
+              </div>
+
+              <div class="vc-progress-card">
+                <div class="vc-progress-head">
+                  <strong id="vcStageText">Ready to generate</strong>
+                  <span id="vcProgressPct">0%</span>
+                </div>
+                <div class="vc-progress-track"><div class="vc-progress-fill" id="vcProgressFill"></div></div>
+                <div class="vc-job-meta">
+                  <span id="vcJobId">No active job</span>
+                  <span id="vcOutputMeta"></span>
+                </div>
+                <div class="vc-error" id="vcErrorBox" hidden role="alert"></div>
+              </div>
+
+              <div class="vc-preview-stage">
+                <div class="preview-empty" id="vcPreviewEmpty">
+                  <div class="preview-play">▶</div>
+                  <strong>Your generated video appears here</strong>
+                  <span>Submit a script to render with Motion Educator</span>
+                </div>
+                <video id="vcPreviewVideo" controls playsinline preload="metadata" hidden></video>
+              </div>
+
+              <div class="vc-output-actions">
+                <a class="button button-primary vc-download-btn disabled" id="vcDownloadBtn" aria-disabled="true" download>↓ &nbsp;Download MP4</a>
+              </div>
+
+              <details class="vc-log-details">
+                <summary>Processing log</summary>
+                <pre id="vcLogOutput">Waiting for job…</pre>
+              </details>
+            </section>
+          </div>
+
+          <section class="panel vc-history-panel">
+            <div class="panel-heading">
+              <div>
+                <div class="section-kicker">OUTPUT LIBRARY</div>
+                <h2>Recent generated videos</h2>
+              </div>
+              <button type="button" class="button button-quiet" id="vcRefreshJobsBtn">↻ Refresh</button>
+            </div>
+            <div class="vc-history-list" id="vcHistoryList">
+              <div class="media-empty">No generated videos yet.</div>
+            </div>
+          </section>
+        </section>
+
         <footer class="app-footer"><span>FRAME<span>LAB</span> <i>·</i> LOCAL CREATIVE TOOLS</span><span>Phase 1 · Frontend prototype</span></footer>
       </div>
     </main>

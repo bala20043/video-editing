@@ -1,0 +1,61 @@
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+from app.api.video_creation import router as video_creation_router
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+app = FastAPI(
+    title="AI Video Editor API",
+    description="Backend API for the FrameLab AI Video Editor",
+    version="1.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+        "null",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(video_creation_router)
+
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "service": "AI Video Editor API",
+    }
+
+
+@app.get("/api")
+def api_home():
+    return {
+        "message": "AI Video Editor Backend is running!",
+    }
+
+
+@app.get("/")
+def serve_frontend():
+    return FileResponse(REPO_ROOT / "index.html")
+
+
+@app.get("/styles.css")
+def serve_styles():
+    return FileResponse(REPO_ROOT / "styles.css", media_type="text/css")
+
+
+@app.get("/app.js")
+def serve_app_js():
+    return FileResponse(REPO_ROOT / "app.js", media_type="application/javascript")

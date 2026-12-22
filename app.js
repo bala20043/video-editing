@@ -299,12 +299,25 @@
     });
     button.classList.add('active');
     button.setAttribute('aria-current', 'page');
+    const target = button.dataset.nav;
     const notice = $('#navNotice');
-    if (button.dataset.nav === 'Editor') {
+    const editorView = $('#editorView');
+    const aiView = $('#aiCreationView');
+    if (target === 'AI Video Creation') {
+      if (editorView) editorView.hidden = true;
+      if (aiView) aiView.hidden = false;
+      notice.hidden = true;
+      loadVideoCreationOptions();
+      loadVideoCreationJobs();
+    } else if (target === 'Editor') {
+      if (editorView) editorView.hidden = false;
+      if (aiView) aiView.hidden = true;
       notice.hidden = true;
     } else {
-      $('#navNoticeTitle').textContent = `${button.dataset.nav} — coming soon`;
-      $('#navNoticeText').textContent = navDescriptions[button.dataset.nav] || 'This section is planned for a later phase.';
+      if (editorView) editorView.hidden = false;
+      if (aiView) aiView.hidden = true;
+      $('#navNoticeTitle').textContent = `${target} — coming soon`;
+      $('#navNoticeText').textContent = navDescriptions[target] || 'This section is planned for a later phase.';
       notice.hidden = false;
     }
     $('#sidebar').classList.remove('open');
@@ -381,4 +394,312 @@
     }
   });
   window.addEventListener('beforeunload', () => urls.forEach(url => URL.revokeObjectURL(url)));
+
+  // ── AI Video Creation Module (connected to FastAPI + Motion Educator) ────
+  const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
+  let vcOptionsLoaded = false;
+  let vcVoices = [];
+  let vcMediaFiles = [];
+  let vcPollTimer = null;
+
+  function vcApiUrl(path) {
+    return `${API_BASE}${path}`;
+  }
+
+  function vcRenderVoices() {
+    const langSel = $('#vcLanguage');
+    const voiceSel = $('#vcVoice');
+    if (!langSel || !voiceSel) return;
+    const lang = langSel.value;
+    const filtered = vcVoices.filter(v => v.language === lang);
+    voiceSel.replaceChildren();
+    filtered.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = v.label;
+      voiceSel.append(opt);
+    });
+  }
+
+  function vcRenderMediaChips() {
+    const host = $('#vcMediaChips');
+    if (!host) return;
+    host.replaceChildren();
+    if (!vcMediaFiles.length) {
+      const hint = document.createElement('span');
+      hint.className = 'vc-muted-hint';
+      hint.textContent = 'No media uploaded — animated template visuals will be used.';
+      host.append(hint);
+      return;
+    }
+    vcMediaFiles.forEach((file, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'vc-chip';
+      chip.append(document.createTextNode(file.name));
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', `Remove ${file.name}`);
+      rm.addEventListener('click', () => {
+        vcMediaFiles.splice(idx, 1);
+        vcRenderMediaChips();
+      });
+      chip.append(rm);
+      host.append(chip);
+    });
+  }
+
+  async function loadVideoCreationOptions() {
+    if (vcOptionsLoaded) return;
+    const badge = $('#vcEngineBadge');
+    try {
+      const res = await fetch(vcApiUrl('/api/video-creation/options'));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      vcVoices = data.voices || [];
+
+      const langSel = $('#vcLanguage');
+      if (langSel && data.languages?.length) {
+        langSel.replaceChildren();
+        data.languages.forEach(l => {
+          const opt = document.createElement('option');
+          opt.value = l.id;
+          opt.textContent = l.label;
+          langSel.append(opt);
+        });
+      }
+      vcRenderVoices();
+
+      const tmplSel = $('#vcTemplate');
+      if (tmplSel && data.templates?.length) {
+        tmplSel.replaceChildren();
+        data.templates.forEach(t => {
+          const opt = document.createElement('option');
+          opt.value = t.key;
+          opt.textContent = `${t.name} (${t.medium}${t.status === 'concept' ? ' · Concept' : ''})`;
+          if (t.key === 'glass') opt.selected = true;
+          tmplSel.append(opt);
+        });
+      }
+
+      const arSel = $('#vcAspectRatio');
+      if (arSel && data.aspect_ratios?.length) {
+        arSel.replaceChildren();
+        data.aspect_ratios.forEach(ar => {
+          const opt = document.createElement('option');
+          opt.value = ar.id;
+          opt.textContent = ar.label;
+          arSel.append(opt);
+        });
+      }
+
+      const note = $('#vcProviderNote');
+      if (note) {
+        note.textContent = data.ai_script_configured
+          ? `AI script provider (${data.ai_script_provider}) detected. Edit your script and render locally.`
+          : 'No external LLM API key configured — enter your narration script directly for real Edge TTS + Motion Educator rendering.';
+      }
+      if (badge) {
+        badge.classList.toggle('offline', !data.engine_available);
+        badge.innerHTML = `<span class="status-dot"></span><span>${data.engine_available ? 'Motion Educator ready' : 'Engine unavailable'}</span>`;
+      }
+      vcOptionsLoaded = true;
+    } catch {
+      if (badge) {
+        badge.classList.add('offline');
+        badge.innerHTML = '<span class="status-dot"></span><span>Backend offline</span>';
+      }
+    }
+  }
+
+  function vcShowJobState(job) {
+    if (!job) return;
+    const pill = $('#vcStatusPill');
+    const stage = $('#vcStageText');
+    const pct = $('#vcProgressPct');
+    const fill = $('#vcProgressFill');
+    const jobIdEl = $('#vcJobId');
+    const outMeta = $('#vcOutputMeta');
+    const errBox = $('#vcErrorBox');
+    const logOut = $('#vcLogOutput');
+    const previewVideo = $('#vcPreviewVideo');
+    const previewEmpty = $('#vcPreviewEmpty');
+    const dlBtn = $('#vcDownloadBtn');
+    const genBtn = $('#vcGenerateBtn');
+
+    if (pill) pill.textContent = job.status ? job.status.toUpperCase() : 'IDLE';
+    if (stage) stage.textContent = job.stage || 'Working…';
+    if (pct) pct.textContent = `${job.progress ?? 0}%`;
+    if (fill) fill.style.width = `${job.progress ?? 0}%`;
+    if (jobIdEl) jobIdEl.textContent = `Job: ${job.job_id}`;
+    if (logOut && Array.isArray(job.logs)) logOut.textContent = job.logs.join('\n');
+
+    if (job.error) {
+      if (errBox) { errBox.textContent = job.error; errBox.hidden = false; }
+    } else if (errBox) {
+      errBox.hidden = true;
+      errBox.textContent = '';
+    }
+
+    if (job.status === 'completed' && job.output) {
+      if (outMeta) {
+        const mb = (job.output.size_bytes / (1024 * 1024)).toFixed(2);
+        outMeta.textContent = `${job.output.width}×${job.output.height} · ${job.output.duration}s · ${mb} MB`;
+      }
+      if (previewVideo && previewEmpty) {
+        const pUrl = vcApiUrl(job.output.preview_url);
+        if (previewVideo.dataset.jobId !== job.job_id) {
+          previewVideo.src = pUrl;
+          previewVideo.dataset.jobId = job.job_id;
+          previewVideo.load();
+        }
+        previewVideo.hidden = false;
+        previewEmpty.hidden = true;
+      }
+      if (dlBtn) {
+        dlBtn.href = vcApiUrl(job.output.download_url);
+        dlBtn.setAttribute('download', job.output.filename || `framelab-${job.job_id}.mp4`);
+        dlBtn.classList.remove('disabled');
+        dlBtn.setAttribute('aria-disabled', 'false');
+      }
+      if (genBtn) genBtn.disabled = false;
+    } else if (job.status === 'failed') {
+      if (genBtn) genBtn.disabled = false;
+    }
+  }
+
+  function vcStartPolling(jobId) {
+    if (vcPollTimer) window.clearInterval(vcPollTimer);
+    const poll = async () => {
+      try {
+        const res = await fetch(vcApiUrl(`/api/video-creation/jobs/${jobId}`));
+        if (!res.ok) return;
+        const job = await res.json();
+        vcShowJobState(job);
+        if (job.status === 'completed' || job.status === 'failed') {
+          window.clearInterval(vcPollTimer);
+          vcPollTimer = null;
+          loadVideoCreationJobs();
+          if (job.status === 'completed') {
+            showToast('Video generated successfully', `${job.output.width}×${job.output.height} · ${job.output.duration}s`);
+          } else {
+            showToast('Video generation failed', job.error || 'Check processing log.', 'error');
+          }
+        }
+      } catch {
+        // Keep polling transiently
+      }
+    };
+    poll();
+    vcPollTimer = window.setInterval(poll, 2000);
+  }
+
+  async function loadVideoCreationJobs() {
+    const list = $('#vcHistoryList');
+    if (!list) return;
+    try {
+      const res = await fetch(vcApiUrl('/api/video-creation/jobs'));
+      if (!res.ok) return;
+      const data = await res.json();
+      const jobs = data.jobs || [];
+      list.replaceChildren();
+      if (!jobs.length) {
+        const empty = document.createElement('div');
+        empty.className = 'media-empty';
+        empty.textContent = 'No generated videos yet.';
+        list.append(empty);
+        return;
+      }
+      jobs.forEach(job => {
+        const row = document.createElement('div');
+        row.className = 'vc-history-row';
+        const info = document.createElement('div');
+        info.className = 'vc-history-info';
+        const title = document.createElement('strong');
+        title.textContent = job.params?.topic || job.job_id;
+        const meta = document.createElement('small');
+        const parts = [job.status.toUpperCase(), job.params?.aspect_ratio, job.params?.language?.toUpperCase(), job.params?.template];
+        if (job.output?.duration) parts.push(`${job.output.duration}s`);
+        meta.textContent = parts.filter(Boolean).join(' · ');
+        info.append(title, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'vc-history-actions';
+        if (job.status === 'completed' && job.output) {
+          const loadBtn = document.createElement('button');
+          loadBtn.type = 'button';
+          loadBtn.className = 'button button-quiet';
+          loadBtn.textContent = 'Preview';
+          loadBtn.addEventListener('click', () => vcShowJobState(job));
+          const dl = document.createElement('a');
+          dl.className = 'button button-quiet';
+          dl.href = vcApiUrl(job.output.download_url);
+          dl.setAttribute('download', job.output.filename || `framelab-${job.job_id}.mp4`);
+          dl.textContent = '↓ MP4';
+          actions.append(loadBtn, dl);
+        } else if (job.status === 'running' || job.status === 'queued') {
+          const trackBtn = document.createElement('button');
+          trackBtn.type = 'button';
+          trackBtn.className = 'button button-quiet';
+          trackBtn.textContent = 'Track';
+          trackBtn.addEventListener('click', () => vcStartPolling(job.job_id));
+          actions.append(trackBtn);
+        }
+        row.append(info, actions);
+        list.append(row);
+      });
+    } catch {
+      // Backend may be offline
+    }
+  }
+
+  $('#vcLanguage')?.addEventListener('change', vcRenderVoices);
+  $('#vcScript')?.addEventListener('input', event => {
+    const text = event.target.value.trim();
+    const words = text ? text.split(/\s+/).length : 0;
+    const est = Math.round(words / 2.3);
+    const meta = $('#vcScriptMeta');
+    if (meta) meta.textContent = `${words} word${words === 1 ? '' : 's'} · ~${est}s`;
+  });
+  $('#vcMediaBrowse')?.addEventListener('click', () => $('#vcMediaInput')?.click());
+  $('#vcMediaInput')?.addEventListener('change', event => {
+    const picked = [...(event.target.files || [])];
+    if (picked.length) {
+      vcMediaFiles.push(...picked);
+      vcRenderMediaChips();
+    }
+    event.target.value = '';
+  });
+  $('#vcRefreshJobsBtn')?.addEventListener('click', loadVideoCreationJobs);
+  $('#vcGenerateBtn')?.addEventListener('click', async () => {
+    const topic = $('#vcTopic')?.value.trim() || '';
+    const script = $('#vcScript')?.value.trim() || '';
+    if (!topic) return showToast('Enter a video topic', 'Add a short title for your video.', 'error');
+    if (!script) return showToast('Enter a narration script', 'Write the text that will be narrated.', 'error');
+
+    const fd = new FormData();
+    fd.append('topic', topic);
+    fd.append('script', script);
+    fd.append('aspect_ratio', $('#vcAspectRatio')?.value || '16:9');
+    fd.append('language', $('#vcLanguage')?.value || 'en');
+    fd.append('voice', $('#vcVoice')?.value || 'en-US-AriaNeural');
+    fd.append('template', $('#vcTemplate')?.value || 'glass');
+    fd.append('include_music', String(Boolean($('#vcMusic')?.checked)));
+    fd.append('include_text_overlays', String(Boolean($('#vcTextOverlays')?.checked)));
+    vcMediaFiles.forEach(file => fd.append('media', file));
+
+    const genBtn = $('#vcGenerateBtn');
+    if (genBtn) genBtn.disabled = true;
+    try {
+      const res = await fetch(vcApiUrl('/api/video-creation/jobs'), { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+      vcShowJobState(data);
+      vcStartPolling(data.job_id);
+      showToast('Generation started', `Job ${data.job_id} is running.`);
+    } catch (err) {
+      if (genBtn) genBtn.disabled = false;
+      showToast('Could not start generation', err.message, 'error');
+    }
+  });
 })();
