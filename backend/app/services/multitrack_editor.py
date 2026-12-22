@@ -395,15 +395,24 @@ def _escape_drawtext_path(path: Path) -> str:
 def _resolve_fontfile(text: str) -> str:
     """Pick an explicit font file so FFmpeg drawtext never relies on fontconfig on Windows."""
     has_tamil = any("\u0b80" <= ch <= "\u0bff" for ch in text)
-    candidates = [
-        Path("C:/Windows/Fonts/Nirmala.ttf") if has_tamil else Path("C:/Windows/Fonts/arial.ttf"),
-        Path("C:/Windows/Fonts/segoeui.ttf"),
-        Path("C:/Windows/Fonts/arial.ttf"),
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-    ]
+    candidates = (
+        [
+            Path("C:/Windows/Fonts/Nirmala.ttc"),
+            Path("C:/Windows/Fonts/latha.ttf"),
+            Path("C:/Windows/Fonts/lathab.ttf"),
+            Path("C:/Windows/Fonts/Nirmala.ttf"),
+        ]
+        if has_tamil
+        else [
+            Path("C:/Windows/Fonts/arial.ttf"),
+            Path("C:/Windows/Fonts/segoeui.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        ]
+    )
     for cand in candidates:
         if cand.exists():
-            return f"fontfile='{_escape_drawtext_path(cand)}':"
+            shaping = "text_shaping=1:" if has_tamil else ""
+            return f"fontfile='{_escape_drawtext_path(cand)}':{shaping}"
     return ""
 
 
