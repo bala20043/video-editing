@@ -22,6 +22,7 @@
   let playTimer = null;
   let exportPoll = null;
   let snapEnabled = true;
+  let historyActionPending = false;
   const undoStack = [];
   const redoStack = [];
 
@@ -65,7 +66,9 @@
 
   function snapshot() {
     if (!project) return;
-    undoStack.push(JSON.stringify(project.clips));
+    const previous = JSON.stringify(project.clips);
+    if (undoStack[undoStack.length - 1] === previous) return;
+    undoStack.push(previous);
     if (undoStack.length > 25) undoStack.shift();
     redoStack.length = 0;
   }
@@ -147,7 +150,7 @@
     }
   }
 
-  async function saveProject() {
+  async function saveProject({ quiet = false } = {}) {
     if (!project) return false;
     try {
       const res = await fetch(apiUrl(`/api/projects/${project.project_id}`), {
@@ -166,11 +169,39 @@
       if (!res.ok) throw new Error(data.detail || 'Save failed');
       project = data;
       refreshProjectList();
-      toast('Project saved', `${project.name} (${project.clips.length} clips)`);
+      if (!quiet) toast('Project saved', `${project.name} (${project.clips.length} clips)`);
       return true;
     } catch (e) {
       toast('Save failed', e.message, true);
       return false;
+    }
+  }
+
+  async function applyHistoryAction(action) {
+    if (!project || historyActionPending) return;
+    historyActionPending = true;
+    const undoButton = $('#mtUndoBtn');
+    const redoButton = $('#mtRedoBtn');
+    if (undoButton) undoButton.disabled = true;
+    if (redoButton) redoButton.disabled = true;
+    try {
+      if (!await saveProject({ quiet: true })) return;
+      const res = await fetch(apiUrl(`/api/projects/${project.project_id}/history/${action}`), { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `${action} failed`);
+      project = data;
+      undoStack.splice(0, undoStack.length, ...(Array.isArray(data.undo_stack) ? data.undo_stack : []));
+      redoStack.splice(0, redoStack.length, ...(Array.isArray(data.redo_stack) ? data.redo_stack : []));
+      if (!project.clips.some(c => c.id === selectedClipId)) selectedClipId = project.clips[0]?.id || null;
+      renderAll();
+      refreshProjectList();
+      toast(action === 'undo' ? 'Undone' : 'Redone');
+    } catch (e) {
+      toast(action === 'undo' ? 'Undo failed' : 'Redo failed', e.message, true);
+    } finally {
+      historyActionPending = false;
+      if (undoButton) undoButton.disabled = false;
+      if (redoButton) redoButton.disabled = false;
     }
   }
 
@@ -753,19 +784,11 @@
 
   $('#mtUndoBtn')?.addEventListener('click', () => {
     if (!undoStack.length || !project) return;
-    redoStack.push(JSON.stringify(project.clips));
-    project.clips = JSON.parse(undoStack.pop());
-    selectedClipId = project.clips[0]?.id || null;
-    renderAll();
-    toast('Undone');
+    applyHistoryAction('undo');
   });
   $('#mtRedoBtn')?.addEventListener('click', () => {
     if (!redoStack.length || !project) return;
-    undoStack.push(JSON.stringify(project.clips));
-    project.clips = JSON.parse(redoStack.pop());
-    selectedClipId = project.clips[0]?.id || null;
-    renderAll();
-    toast('Redone');
+    applyHistoryAction('redo');
   });
 
   $('#mtZoomIn')?.addEventListener('click', () => { zoom = Math.min(300, zoom + 25); $('#mtZoomLabel').textContent = `${zoom}%`; renderRulerAndTimeline(); });

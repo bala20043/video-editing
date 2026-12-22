@@ -127,7 +127,10 @@ def _save_project(project: dict[str, Any]) -> None:
     pdir = _safe_project_dir(project["project_id"])
     pdir.mkdir(parents=True, exist_ok=True)
     project["updated_at"] = _now()
-    (pdir / "project.json").write_text(json.dumps(project, indent=2, ensure_ascii=False), encoding="utf-8")
+    meta = pdir / "project.json"
+    pending = pdir / "project.json.tmp"
+    pending.write_text(json.dumps(project, indent=2, ensure_ascii=False), encoding="utf-8")
+    pending.replace(meta)
 
 
 def list_projects() -> list[dict[str, Any]]:
@@ -312,13 +315,68 @@ def update_project(project_id: str, updates: dict[str, Any]) -> dict[str, Any] |
         project["aspect_ratio"] = updates["aspect_ratio"]
     if updates.get("resolution") in RES_SCALE:
         project["resolution"] = updates["resolution"]
+    valid_assets = {a["id"] for a in project.get("assets", [])}
     if "clips" in updates and isinstance(updates["clips"], list):
-        valid_assets = {a["id"] for a in project.get("assets", [])}
         project["clips"] = [_sanitize_clip(c, valid_assets) for c in updates["clips"]]
     if "undo_stack" in updates and isinstance(updates["undo_stack"], list):
-        project["undo_stack"] = updates["undo_stack"][-25:]
+        project["undo_stack"] = _normalize_history_stack(updates["undo_stack"], valid_assets)
     if "redo_stack" in updates and isinstance(updates["redo_stack"], list):
-        project["redo_stack"] = updates["redo_stack"][-25:]
+        project["redo_stack"] = _normalize_history_stack(updates["redo_stack"], valid_assets)
+    _save_project(project)
+    return project
+
+
+def _normalize_history_stack(stack: list[Any], valid_assets: set[str]) -> list[str]:
+    """Keep only valid, canonical timeline snapshots and remove consecutive duplicates."""
+    if not isinstance(stack, list):
+        return []
+    normalized: list[str] = []
+    for value in stack[-100:]:
+        try:
+            raw_clips = json.loads(value) if isinstance(value, str) else value
+            if not isinstance(raw_clips, list):
+                continue
+            clips = [_sanitize_clip(clip, valid_assets) for clip in raw_clips if isinstance(clip, dict)]
+            if len(clips) != len(raw_clips):
+                continue
+            snapshot = json.dumps(clips, ensure_ascii=False, separators=(",", ":"))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if not normalized or normalized[-1] != snapshot:
+            normalized.append(snapshot)
+    return normalized[-25:]
+
+
+def apply_history(project_id: str, action: str) -> dict[str, Any] | None:
+    """Apply one persisted undo/redo step and save both the timeline and history atomically."""
+    if action not in {"undo", "redo"}:
+        raise ValueError("History action must be 'undo' or 'redo'.")
+    project = get_project(project_id)
+    if not project:
+        return None
+
+    valid_assets = {asset["id"] for asset in project.get("assets", [])}
+    source_key = "undo_stack" if action == "undo" else "redo_stack"
+    target_key = "redo_stack" if action == "undo" else "undo_stack"
+    source = _normalize_history_stack(project.get(source_key, []), valid_assets)
+    target = _normalize_history_stack(project.get(target_key, []), valid_assets)
+    current = _normalize_history_stack([project.get("clips", [])], valid_assets)
+    if not current:
+        current = ["[]"]
+
+    while source:
+        candidate = source.pop()
+        if candidate == current[0]:
+            continue
+        target.append(current[0])
+        project["clips"] = json.loads(candidate)
+        project[source_key] = source[-25:]
+        project[target_key] = target[-25:]
+        _save_project(project)
+        return project
+
+    project[source_key] = []
+    project[target_key] = target[-25:]
     _save_project(project)
     return project
 
@@ -453,7 +511,9 @@ def _write_tamil_ass(ass_path: Path, t_clips: list[dict[str, Any]], out_w: int, 
         )
         t_start = max(0.0, float(c["timeline_start"]))
         t_end = t_start + max(0.2, float(c["duration"]))
-        body = _escape_ass_text(c["text"].strip())
+        # Pad each line with a non-breaking space so libass BorderStyle=3 pills have clean horizontal breathing room.
+        padded_lines = [f"\u00a0{ln}\u00a0" for ln in c["text"].strip().splitlines()] or ["\u00a0"]
+        body = _escape_ass_text("\n".join(padded_lines))
         events.append(f"Dialogue: 0,{_fmt_ass_time(t_start)},{_fmt_ass_time(t_end)},{style_name},,0,0,0,,{body}")
     lines.append("")
     lines.append("[Events]")

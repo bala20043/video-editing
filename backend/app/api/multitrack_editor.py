@@ -68,6 +68,19 @@ def save_project(project_id: str, payload: UpdateProjectRequest):
     return proj
 
 
+@router.post("/{project_id}/history/{action}")
+def apply_project_history(project_id: str, action: str):
+    if action not in {"undo", "redo"}:
+        raise HTTPException(status_code=404, detail="History action not found.")
+    try:
+        proj = svc.apply_history(project_id, action)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not proj:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return proj
+
+
 @router.delete("/{project_id}")
 def remove_project(project_id: str):
     try:
