@@ -18,6 +18,9 @@
   let selectedClipId = null;
   let selectedTimelineId = null;
   let zoom = 100;
+  let activeStyleProfile = null;
+  let activeEditJob = null;
+  let editPollTimer = null;
 
   function showToast(message, detail = '', type = '') {
     const toast = document.createElement('div');
@@ -251,7 +254,9 @@
       if (item.kind === 'duplicate') {
         const badge = document.createElement('span'); badge.className = 'timeline-copy-badge'; badge.textContent = 'COPY'; block.append(badge);
       }
-      const title = document.createElement('span'); title.className = 'timeline-clip-title'; title.textContent = clip.file.name; block.append(title);
+      const title = document.createElement('span'); title.className = 'timeline-clip-title';
+      title.textContent = item.duration ? `${item.original_name || clip.file.name} (${item.source_start}s–${item.source_end}s)` : clip.file.name;
+      block.append(title);
       block.addEventListener('click', () => {
         selectedTimelineId = item.id;
         selectedClipId = clip.id;
@@ -272,10 +277,26 @@
   for (const eventName of ['dragleave', 'drop']) dropzone.addEventListener(eventName, event => { event.preventDefault(); dropzone.classList.remove('dragover'); });
   dropzone.addEventListener('drop', event => addRawFiles(event.dataTransfer.files));
 
-  $('#analyseButton').addEventListener('click', () => {
-    const count = refs.filter(Boolean).length;
-    if (count < REF_LIMIT) return showToast('Add five reference videos first', `${count} of ${REF_LIMIT} references selected.`, 'error');
-    showToast('Style analysis is planned for Phase 3', 'The references are selected, but no analysis has been run.');
+  $('#analyseButton').addEventListener('click', async () => {
+    const selectedRefs = refs.filter(Boolean);
+    if (!selectedRefs.length) return showToast('Add at least 1 reference video', 'Upload 1 to 5 reference videos first.', 'error');
+    const btn = $('#analyseButton');
+    btn.disabled = true;
+    btn.textContent = 'Analysing…';
+    try {
+      const fd = new FormData();
+      selectedRefs.forEach(file => fd.append('references', file));
+      const res = await fetch(vcApiUrl('/api/style/analyse'), { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `Analysis failed (${res.status})`);
+      applyStyleProfileToEditor(data);
+      showToast('Style profile created', `${data.pacing.label} pacing · ${data.pacing.target_shot_duration}s shots · ${data.reference_count} ref${data.reference_count === 1 ? '' : 's'}.`);
+    } catch (err) {
+      showToast('Style analysis failed', err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '✦ &nbsp;Analyse style <span class="button-arrow">→</span>';
+    }
   });
 
   $$('.mode-button').forEach(button => button.addEventListener('click', () => {
@@ -303,19 +324,29 @@
     const notice = $('#navNotice');
     const editorView = $('#editorView');
     const aiView = $('#aiCreationView');
+    const spView = $('#styleProfilesView');
     if (target === 'AI Video Creation') {
       if (editorView) editorView.hidden = true;
+      if (spView) spView.hidden = true;
       if (aiView) aiView.hidden = false;
       notice.hidden = true;
       loadVideoCreationOptions();
       loadVideoCreationJobs();
+    } else if (target === 'Style Profiles') {
+      if (editorView) editorView.hidden = true;
+      if (aiView) aiView.hidden = true;
+      if (spView) spView.hidden = false;
+      notice.hidden = true;
+      loadStyleProfiles();
     } else if (target === 'Editor') {
       if (editorView) editorView.hidden = false;
       if (aiView) aiView.hidden = true;
+      if (spView) spView.hidden = true;
       notice.hidden = true;
     } else {
       if (editorView) editorView.hidden = false;
       if (aiView) aiView.hidden = true;
+      if (spView) spView.hidden = true;
       $('#navNoticeTitle').textContent = `${target} — coming soon`;
       $('#navNoticeText').textContent = navDescriptions[target] || 'This section is planned for a later phase.';
       notice.hidden = false;
@@ -328,11 +359,49 @@
     input.value = input.value.trim() ? `${input.value.trim()}\n${button.dataset.prompt}` : button.dataset.prompt;
     input.focus();
   }));
-  $('#generateButton').addEventListener('click', () => {
-    const prompt = $('#promptInput').value.trim();
+  $('#generateButton').addEventListener('click', async () => {
     if (!clips.length) return showToast('Add raw footage to continue', 'Import at least one source clip first.', 'error');
-    if (!prompt) return showToast('Describe the edit you want', 'Add a prompt or choose one of the suggestions.', 'error');
-    showToast('Your edit brief is ready', 'AI editing is planned for Phase 4. No video was generated.');
+    if (!activeStyleProfile) return showToast('Select or create a style profile', 'Upload 1–5 reference videos and click Analyse style, or open Style Profiles.', 'error');
+    const btn = $('#generateButton');
+    btn.disabled = true;
+    btn.textContent = 'Planning…';
+    try {
+      const fd = new FormData();
+      fd.append('profile_id', activeStyleProfile.profile_id);
+      clips.forEach(c => fd.append('raw_clips', c.file));
+      const res = await fetch(vcApiUrl('/api/style/edits/plan'), { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `Edit planning failed (${res.status})`);
+      activeEditJob = data;
+      // Populate V1 timeline with editable style-driven segments
+      timelineItems.length = 0;
+      (data.segments || []).forEach(seg => {
+        const matchClip = clips.find(c => c.file.name === seg.original_name) || clips[0];
+        timelineItems.push({
+          id: makeId(),
+          sourceId: matchClip.id,
+          kind: 'source',
+          clip_file: seg.clip_file,
+          original_name: seg.original_name,
+          source_start: seg.source_start,
+          source_end: seg.source_end,
+          duration: seg.duration,
+          transition: seg.transition,
+        });
+      });
+      selectedTimelineId = timelineItems[0]?.id || null;
+      renderTimeline();
+      const statusEl = $('#exportStatus');
+      if (statusEl) statusEl.innerHTML = `<span class="status-dot"></span> Ready to export ${data.segments.length} segments (${data.total_duration}s)`;
+      const arSel = $('#exportAspect');
+      if (arSel && data.aspect_ratio) arSel.value = data.aspect_ratio;
+      showToast('Edit plan generated', `${data.segments.length} editable clips placed on V1 (${data.total_duration}s). Click Export to render.`);
+    } catch (err) {
+      showToast('Could not generate edit plan', err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '✦ &nbsp;Generate edit';
+    }
   });
 
   function setZoom(next) {
@@ -367,7 +436,69 @@
 
   const exportDialog = $('#exportDialog');
   $('#exportTop').addEventListener('click', () => exportDialog.showModal());
-  $('#dialogExport').addEventListener('click', () => showToast('Export is not connected yet', 'Local rendering is planned for a later phase.'));
+  $('#dialogExport').addEventListener('click', async () => {
+    if (!activeEditJob) return showToast('Generate an edit plan first', 'Analyse a reference style and click Generate edit.', 'error');
+    const btn = $('#dialogExport');
+    const statusEl = $('#exportStatus');
+    const dlEl = $('#dialogDownload');
+    btn.disabled = true;
+    if (dlEl) dlEl.hidden = true;
+    if (statusEl) statusEl.innerHTML = '<span class="status-dot"></span> Queuing export render…';
+    try {
+      const segments = timelineItems.filter(i => i.clip_file).map(i => ({
+        clip_file: i.clip_file,
+        source_start: i.source_start ?? 0,
+        source_end: i.source_end ?? (i.duration || 3),
+        transition: i.transition || 'clean-cut',
+      }));
+      const res = await fetch(vcApiUrl(`/api/style/edits/${activeEditJob.edit_id}/render`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          segments: segments.length ? segments : undefined,
+          aspect_ratio: $('#exportAspect')?.value || activeEditJob.aspect_ratio,
+          resolution: $('#exportResolution')?.value || '1080p',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `Render failed (${res.status})`);
+      activeEditJob = data;
+      if (editPollTimer) window.clearInterval(editPollTimer);
+      editPollTimer = window.setInterval(async () => {
+        try {
+          const pollRes = await fetch(vcApiUrl(`/api/style/edits/${activeEditJob.edit_id}`));
+          if (!pollRes.ok) return;
+          const job = await pollRes.json();
+          activeEditJob = job;
+          if (statusEl) statusEl.innerHTML = `<span class="status-dot"></span> ${job.stage} (${job.progress}%)`;
+          if (job.status === 'completed' && job.output) {
+            window.clearInterval(editPollTimer);
+            editPollTimer = null;
+            btn.disabled = false;
+            if (dlEl) {
+              dlEl.href = vcApiUrl(job.output.download_url);
+              dlEl.setAttribute('download', job.output.filename);
+              dlEl.hidden = false;
+            }
+            preview.src = vcApiUrl(job.output.preview_url);
+            preview.hidden = false;
+            $('.preview-empty').hidden = true;
+            $('#previewFilename').textContent = job.output.filename;
+            showToast('Export complete', `${job.output.width}×${job.output.height} · ${job.output.duration}s`);
+          } else if (job.status === 'failed') {
+            window.clearInterval(editPollTimer);
+            editPollTimer = null;
+            btn.disabled = false;
+            showToast('Export failed', job.error || 'See server logs.', 'error');
+          }
+        } catch {}
+      }, 1500);
+    } catch (err) {
+      btn.disabled = false;
+      if (statusEl) statusEl.textContent = err.message;
+      showToast('Export failed', err.message, 'error');
+    }
+  });
   $('#mobileMenu').addEventListener('click', event => {
     const isOpen = $('#sidebar').classList.toggle('open');
     event.currentTarget.setAttribute('aria-expanded', String(isOpen));
@@ -760,4 +891,188 @@
       showToast('Could not start generation', err.message, 'error');
     }
   });
+
+  // ── Phase 2: Style Profiles view & Editor card helpers ───────────────────
+  function applyStyleProfileToEditor(profile) {
+    activeStyleProfile = profile;
+    const empty = $('#profileEmpty');
+    const loaded = $('#profileLoaded');
+    if (empty) empty.hidden = true;
+    if (loaded) loaded.hidden = false;
+    if ($('#activeProfileName')) $('#activeProfileName').textContent = profile.name;
+
+    const metrics = $('#activeProfileMetrics');
+    if (metrics) {
+      metrics.replaceChildren();
+      const pills = [
+        `${profile.pacing?.label || 'balanced'} pacing`,
+        `${profile.pacing?.target_shot_duration ?? 3}s/shot`,
+        `${profile.pacing?.cuts_per_min ?? 0} cuts/min`,
+        `${profile.aspect_ratio || '9:16'}`,
+        profile.color_grade?.warmth ? `${profile.color_grade.warmth} tone` : null,
+        profile.audio?.avg_bpm ? `${profile.audio.avg_bpm} BPM` : null,
+      ].filter(Boolean);
+      pills.forEach(txt => {
+        const span = document.createElement('span');
+        span.className = 'profile-metric';
+        span.textContent = txt;
+        metrics.append(span);
+      });
+    }
+
+    const swatches = $('#activeProfileSwatches');
+    if (swatches) {
+      swatches.replaceChildren();
+      (profile.color_grade?.palette || []).slice(0, 6).forEach(hex => {
+        const sw = document.createElement('span');
+        sw.className = 'profile-swatch';
+        sw.style.background = hex;
+        sw.title = hex;
+        swatches.append(sw);
+      });
+    }
+
+    const thumbs = $('#activeProfileThumbs');
+    if (thumbs) {
+      thumbs.replaceChildren();
+      const allPreviews = (profile.references || []).flatMap(r => r.previews || []).slice(0, 3);
+      allPreviews.forEach(url => {
+        const img = document.createElement('img');
+        img.src = vcApiUrl(url);
+        img.alt = 'Reference frame preview';
+        thumbs.append(img);
+      });
+    }
+  }
+
+  $('#openProfilesBtn')?.addEventListener('click', () => {
+    $('[data-nav="Style Profiles"]')?.click();
+  });
+  $('#spRefreshBtn')?.addEventListener('click', loadStyleProfiles);
+
+  async function loadStyleProfiles() {
+    const list = $('#spList');
+    if (!list) return;
+    try {
+      const res = await fetch(vcApiUrl('/api/style/profiles'));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const profiles = data.profiles || [];
+      list.replaceChildren();
+      if (!profiles.length) {
+        const empty = document.createElement('div');
+        empty.className = 'media-empty';
+        empty.textContent = 'No saved style profiles yet. Upload 1–5 reference videos in the Editor and click Analyse style.';
+        list.append(empty);
+        return;
+      }
+      profiles.forEach(p => {
+        const card = document.createElement('div');
+        card.className = 'sp-card';
+        const head = document.createElement('div');
+        head.className = 'sp-card-head';
+        const titleWrap = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = p.name;
+        const small = document.createElement('small');
+        small.textContent = `${p.reference_count} ref(s) · ${p.aspect_ratio} · ${p.pacing?.label} · ${p.pacing?.target_shot_duration}s/shot · ${p.color_grade?.warmth}`;
+        titleWrap.append(strong, small);
+
+        const actions = document.createElement('div');
+        actions.className = 'sp-card-actions';
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'button button-primary';
+        applyBtn.textContent = 'Apply to Editor';
+        applyBtn.addEventListener('click', () => {
+          applyStyleProfileToEditor(p);
+          $('[data-nav="Editor"]')?.click();
+          showToast('Style profile applied', p.name);
+        });
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'button button-quiet';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async () => {
+          await fetch(vcApiUrl(`/api/style/profiles/${p.profile_id}`), { method: 'DELETE' });
+          if (activeStyleProfile?.profile_id === p.profile_id) activeStyleProfile = null;
+          loadStyleProfiles();
+          showToast('Style profile deleted');
+        });
+        actions.append(applyBtn, delBtn);
+        head.append(titleWrap, actions);
+
+        const thumbs = document.createElement('div');
+        thumbs.className = 'sp-thumbs';
+        (p.references || []).flatMap(r => r.previews || []).slice(0, 6).forEach(u => {
+          const img = document.createElement('img');
+          img.src = vcApiUrl(u);
+          img.alt = 'Reference frame';
+          thumbs.append(img);
+        });
+
+        const grid = document.createElement('div');
+        grid.className = 'sp-edit-grid';
+        const nameInput = document.createElement('input');
+        nameInput.value = p.name;
+        const shotInput = document.createElement('input');
+        shotInput.type = 'number'; shotInput.step = '0.2'; shotInput.min = '0.8'; shotInput.max = '15';
+        shotInput.value = String(p.pacing?.target_shot_duration ?? 3);
+        const pacingSel = document.createElement('select');
+        ['fast', 'balanced', 'slow'].forEach(v => {
+          const o = document.createElement('option'); o.value = v; o.textContent = v; if (v === p.pacing?.label) o.selected = true; pacingSel.append(o);
+        });
+        const arSel = document.createElement('select');
+        ['9:16', '16:9', '1:1'].forEach(v => {
+          const o = document.createElement('option'); o.value = v; o.textContent = v; if (v === p.aspect_ratio) o.selected = true; arSel.append(o);
+        });
+        const brightInput = document.createElement('input');
+        brightInput.type = 'number'; brightInput.step = '0.02'; brightInput.min = '-0.3'; brightInput.max = '0.3';
+        brightInput.value = String(p.color_grade?.brightness ?? 0);
+        const satInput = document.createElement('input');
+        satInput.type = 'number'; satInput.step = '0.05'; satInput.min = '0.5'; satInput.max = '2.0';
+        satInput.value = String(p.color_grade?.saturation ?? 1);
+
+        const wrap = (lbl, el) => { const l = document.createElement('label'); l.textContent = lbl; l.append(el); return l; };
+        grid.append(
+          wrap('Profile name', nameInput),
+          wrap('Aspect ratio', arSel),
+          wrap('Pacing', pacingSel),
+          wrap('Target shot (s)', shotInput),
+          wrap('Brightness (-0.3..0.3)', brightInput),
+          wrap('Saturation (0.5..2.0)', satInput),
+        );
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'button button-quiet';
+        saveBtn.textContent = 'Save changes';
+        saveBtn.addEventListener('click', async () => {
+          const res = await fetch(vcApiUrl(`/api/style/profiles/${p.profile_id}`), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: nameInput.value,
+              aspect_ratio: arSel.value,
+              pacing: { label: pacingSel.value, target_shot_duration: Number(shotInput.value) },
+              color_grade: { brightness: Number(brightInput.value), saturation: Number(satInput.value) },
+            }),
+          });
+          if (!res.ok) return showToast('Could not save profile', '', 'error');
+          const updated = await res.json();
+          if (activeStyleProfile?.profile_id === updated.profile_id) applyStyleProfileToEditor(updated);
+          loadStyleProfiles();
+          showToast('Style profile saved', updated.name);
+        });
+        actions.prepend(saveBtn);
+
+        card.append(head);
+        if (thumbs.childNodes.length) card.append(thumbs);
+        card.append(grid);
+        list.append(card);
+      });
+    } catch {
+      list.textContent = 'Could not load style profiles. Ensure the backend is running.';
+    }
+  }
 })();

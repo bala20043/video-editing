@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from app.api.style_editing import router as style_editing_router
 from app.api.video_creation import router as video_creation_router
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +32,7 @@ app.add_middleware(
 )
 
 app.include_router(video_creation_router)
+app.include_router(style_editing_router)
 
 
 @app.get("/health")

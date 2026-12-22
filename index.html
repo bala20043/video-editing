@@ -77,7 +77,13 @@
 
           <section class="panel profile-panel">
             <div class="panel-heading"><div><div class="section-kicker">STYLE PROFILE</div><h2>Your visual language</h2></div><span class="profile-icon">◉</span></div>
-            <div class="profile-empty"><span class="profile-orbit">✳</span><strong>No style profile yet</strong><span>Your references will shape a reusable style profile.</span><span class="not-analysed"><i></i> Analysis not completed</span></div>
+            <div class="profile-empty" id="profileEmpty"><span class="profile-orbit">✳</span><strong>No style profile yet</strong><span>Upload 1–5 reference videos and click Analyse style.</span><span class="not-analysed"><i></i> Analysis not completed</span></div>
+            <div class="profile-loaded" id="profileLoaded" hidden>
+              <div class="profile-loaded-head"><strong id="activeProfileName">Style Profile</strong><button type="button" class="text-button" id="openProfilesBtn">Edit profiles</button></div>
+              <div class="profile-metrics" id="activeProfileMetrics"></div>
+              <div class="profile-swatches" id="activeProfileSwatches"></div>
+              <div class="profile-thumbs" id="activeProfileThumbs"></div>
+            </div>
             <div class="profile-properties"><span>FONTS</span><span>COLOURS</span><span>CAPTIONS</span><span>SAFE ZONES</span><span>PIP</span><span>PACING</span><span>SOUND</span><span>TRANSITIONS</span></div>
           </section>
         </div>
@@ -89,6 +95,18 @@
           <div class="timeline-footer"><span><span class="legend-dot"></span> Select a media clip to add it to the timeline</span><span>Timeline copies reference source media · Independent editing is planned for Phase 5</span></div>
         </section>
         </div>
+
+        <section class="vc-view" id="styleProfilesView" hidden aria-label="Style Profiles">
+          <div class="intro-row">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> REFERENCE STYLE PROFILES</div>
+              <h1>Saved <em>editing styles.</em></h1>
+              <p>Inspect extracted reference frames, fine-tune colour and pacing, and apply any profile to your raw footage.</p>
+            </div>
+            <button type="button" class="button button-quiet" id="spRefreshBtn">↻ Refresh</button>
+          </div>
+          <div class="sp-list" id="spList"><div class="media-empty">No saved style profiles yet. Upload 1–5 reference videos in the Editor and click Analyse style.</div></div>
+        </section>
 
         <section class="vc-view" id="aiCreationView" hidden aria-label="AI Video Creation">
           <div class="intro-row vc-intro">
@@ -240,6 +258,6 @@
     </main>
   </div>
   <div class="toast-region" id="toastRegion" role="status" aria-live="polite"></div>
-  <dialog class="export-dialog" id="exportDialog"><form method="dialog"><div class="dialog-head"><div><div class="section-kicker">DELIVERY</div><h2>Export settings</h2></div><button class="close-dialog" aria-label="Close">×</button></div><p class="dialog-copy">Choose your intended output settings. Rendering will be connected in a later phase.</p><div class="settings-grid"><label>Resolution<select><option>1080p</option><option>720p</option><option>1440p</option><option>4K</option></select></label><label>Aspect ratio<select><option>9:16</option><option>16:9</option><option>1:1</option></select></label><label>Frame rate<select><option>30 FPS</option><option>24 FPS</option><option>60 FPS</option></select></label><label>Format<select><option>MP4</option><option>MOV</option><option>WebM</option></select></label></div><div class="export-status"><span class="status-dot muted-dot"></span> Export is not connected yet</div><button type="button" class="button button-primary dialog-export" id="dialogExport">Export unavailable</button></form></dialog>
+  <dialog class="export-dialog" id="exportDialog"><form method="dialog"><div class="dialog-head"><div><div class="section-kicker">DELIVERY</div><h2>Export settings</h2></div><button class="close-dialog" aria-label="Close">×</button></div><p class="dialog-copy">Export your edited timeline using the applied Style Profile.</p><div class="settings-grid"><label>Resolution<select id="exportResolution"><option value="1080p">1080p</option><option value="720p">720p</option></select></label><label>Aspect ratio<select id="exportAspect"><option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option></select></label><label>Frame rate<select id="exportFps"><option>30 FPS</option></select></label><label>Format<select id="exportFormat"><option>MP4</option></select></label></div><div class="export-status" id="exportStatus"><span class="status-dot muted-dot"></span> Generate an edit plan first to enable rendering</div><button type="button" class="button button-primary dialog-export" id="dialogExport">Export MP4</button><a class="button button-quiet dialog-export" id="dialogDownload" hidden download>↓ Download exported MP4</a></form></dialog>
 </body>
 </html>

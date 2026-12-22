@@ -80,3 +80,27 @@
 .vc-history-info small { display: block; margin-top: 3px; font-size: 9px; color: #7f897f; }
 .vc-history-actions { display: flex; gap: 6px; align-items: center; }
 @media (max-width: 980px) { .vc-grid { grid-template-columns: 1fr; } .vc-controls-grid { grid-template-columns: 1fr; } }
+
+/* Phase 2: Style Profiles & Reference Analysis UI */
+.profile-loaded[hidden], .profile-empty[hidden], #styleProfilesView[hidden] { display: none; }
+.profile-loaded { margin-top: 10px; display: grid; gap: 9px; }
+.profile-loaded-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.profile-loaded-head strong { font-size: 11px; color: #ebf2e8; }
+.profile-metrics { display: flex; flex-wrap: wrap; gap: 5px; }
+.profile-metric { font-size: 9px; padding: 4px 7px; border-radius: 5px; background: #202720; border: 1px solid #323c31; color: #cfe0c8; }
+.profile-swatches { display: flex; gap: 5px; align-items: center; }
+.profile-swatch { width: 22px; height: 14px; border-radius: 3px; border: 1px solid #ffffff26; }
+.profile-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.profile-thumbs img { width: 100%; height: 48px; object-fit: cover; border-radius: 4px; border: 1px solid #2e362e; }
+.sp-list { display: grid; gap: 12px; }
+.sp-card { background: var(--panel); border: 1px solid #292e2b; border-radius: var(--radius); padding: 16px; display: grid; gap: 12px; }
+.sp-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sp-card-head strong { font: 600 14px var(--display); color: #eef3ec; }
+.sp-card-head small { color: #849084; font-size: 9px; display: block; margin-top: 2px; }
+.sp-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.sp-thumbs { display: flex; gap: 6px; overflow-x: auto; }
+.sp-thumbs img { width: 120px; height: 70px; object-fit: cover; border-radius: 5px; border: 1px solid #2e362e; flex: none; }
+.sp-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; }
+.sp-edit-grid label { display: flex; flex-direction: column; gap: 4px; color: #9ea89e; font-size: 9px; }
+.sp-edit-grid input, .sp-edit-grid select { background: #131614; border: 1px solid #303630; border-radius: 5px; padding: 6px 8px; color: #edf2ec; font-size: 10px; }
+.dialog-export:not([hidden]) { display: inline-flex; justify-content: center; text-decoration: none; opacity: 1; cursor: pointer; }
