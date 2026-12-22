@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from app.api.multitrack_editor import router as multitrack_router
 from app.api.style_editing import router as style_editing_router
 from app.api.video_creation import router as video_creation_router
 
@@ -33,6 +34,7 @@ app.add_middleware(
 
 app.include_router(video_creation_router)
 app.include_router(style_editing_router)
+app.include_router(multitrack_router)
 
 
 @app.get("/health")
@@ -63,3 +65,8 @@ def serve_styles():
 @app.get("/app.js")
 def serve_app_js():
     return FileResponse(REPO_ROOT / "app.js", media_type="application/javascript")
+
+
+@app.get("/multitrack.js")
+def serve_multitrack_js():
+    return FileResponse(REPO_ROOT / "multitrack.js", media_type="application/javascript")

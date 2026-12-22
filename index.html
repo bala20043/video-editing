@@ -12,6 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
+  <script src="multitrack.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -20,6 +21,7 @@
       <div class="side-label">WORKSPACE</div>
       <nav class="nav-list">
         <button class="nav-item active" data-nav="Editor" aria-current="page"><span class="nav-icon" aria-hidden="true">▣</span>Editor</button>
+        <button class="nav-item" data-nav="Multi-Track Studio"><span class="nav-icon" aria-hidden="true">▤</span>Multi-Track Studio</button>
         <button class="nav-item" data-nav="AI Video Creation"><span class="nav-icon" aria-hidden="true">✦</span>AI Video Creation</button>
         <button class="nav-item" data-nav="Media Library"><span class="nav-icon" aria-hidden="true">▤</span>Media Library</button>
         <button class="nav-item" data-nav="Style Profiles"><span class="nav-icon" aria-hidden="true">✳</span>Style Profiles</button>
@@ -103,6 +105,131 @@
           <div class="timeline-footer"><span><span class="legend-dot"></span> Select a media clip to add it to the timeline</span><span>Timeline copies reference source media · Independent editing is planned for Phase 5</span></div>
         </section>
         </div>
+
+        <section class="vc-view" id="multitrackView" hidden aria-label="Multi-Track Studio">
+          <div class="mt-header">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> MULTI-TRACK NLE STUDIO</div>
+              <div class="mt-title-row">
+                <input type="text" id="mtProjectName" class="mt-name-input" value="Untitled Multi-Track Project" aria-label="Project name">
+                <select id="mtAspect" aria-label="Aspect ratio"><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option></select>
+                <select id="mtRes" aria-label="Resolution"><option value="720p">720p</option><option value="1080p">1080p</option></select>
+              </div>
+            </div>
+            <div class="mt-header-actions">
+              <button type="button" class="button button-quiet" id="mtNewBtn">＋ New</button>
+              <select id="mtOpenSelect" class="mt-open-select" aria-label="Open saved project"><option value="">Open project…</option></select>
+              <button type="button" class="button button-quiet" id="mtSaveBtn">💾 Save</button>
+              <button type="button" class="button button-primary" id="mtExportBtn">↗ Export MP4</button>
+            </div>
+          </div>
+
+          <div class="mt-top-grid">
+            <aside class="panel mt-bin">
+              <div class="panel-heading"><div><div class="section-kicker">MEDIA BIN</div><h2>Project assets</h2></div><button type="button" class="button button-quiet" id="mtImportBtn">＋ Import</button></div>
+              <input type="file" id="mtAssetInput" accept=".mp4,.mov,.mkv,.webm,.png,.jpg,.jpeg,.webp,.mp3,.wav,.m4a,.ogg,.flac" multiple hidden>
+              <div class="mt-asset-list" id="mtAssetList"><div class="media-empty">Import video, image, or audio files. Drag onto any track.</div></div>
+              <div class="mt-overlay-btns">
+                <button type="button" class="button button-quiet" id="mtAddCaptionBtn">＋ Caption (T1)</button>
+                <button type="button" class="button button-quiet" id="mtAddTitleBtn">＋ Title (T2)</button>
+              </div>
+            </aside>
+
+            <section class="panel mt-monitor-panel">
+              <div class="panel-heading"><div><div class="section-kicker">PREVIEW MONITOR</div><h2 id="mtMonitorTitle">Ready</h2></div><span class="count-pill" id="mtTimecode">00:00.0 / 00:00.0</span></div>
+              <div class="mt-monitor" id="mtMonitor">
+                <video id="mtMonitorVideo" muted playsinline preload="metadata" hidden></video>
+                <img id="mtMonitorImg" alt="" hidden>
+                <div class="mt-monitor-overlay" id="mtMonitorOverlay" hidden></div>
+                <div class="mt-monitor-empty" id="mtMonitorEmpty">Import media and add clips to the timeline</div>
+              </div>
+              <div class="mt-transport">
+                <button type="button" class="button button-quiet" id="mtPlayBtn">▶ Play</button>
+                <button type="button" class="button button-quiet" id="mtStopBtn">■ Stop</button>
+                <input type="range" id="mtScrub" min="0" max="10" step="0.05" value="0" aria-label="Seek timeline">
+              </div>
+            </section>
+
+            <aside class="panel mt-inspector">
+              <div class="panel-heading"><div><div class="section-kicker">INSPECTOR</div><h2>Clip properties</h2></div></div>
+              <div id="mtInspEmpty" class="media-empty">Select a clip on the timeline to trim, adjust volume, fades, transitions, or text.</div>
+              <div id="mtInspForm" class="mt-insp-form" hidden>
+                <strong id="mtInspTitle">Clip</strong>
+                <div class="mt-insp-grid">
+                  <label>Start (s)<input type="number" id="mtInStart" step="0.1" min="0"></label>
+                  <label>Duration (s)<input type="number" id="mtInDur" step="0.1" min="0.2"></label>
+                  <label>Src In (s)<input type="number" id="mtInSrcStart" step="0.1" min="0"></label>
+                  <label>Src Out (s)<input type="number" id="mtInSrcEnd" step="0.1" min="0.2"></label>
+                  <label>Volume<input type="number" id="mtInVol" step="0.1" min="0" max="2"></label>
+                  <label>Transition<select id="mtInTrans"><option value="none">None</option><option value="fade-in">Fade in</option><option value="fade-out">Fade out</option><option value="fade-in-out">Fade in &amp; out</option></select></label>
+                  <label>Fade In (s)<input type="number" id="mtInFadeIn" step="0.1" min="0" max="5"></label>
+                  <label>Fade Out (s)<input type="number" id="mtInFadeOut" step="0.1" min="0" max="5"></label>
+                </div>
+                <div id="mtTextProps" class="mt-text-props" hidden>
+                  <label>Overlay text<input type="text" id="mtInText" maxlength="300"></label>
+                  <div class="mt-insp-grid">
+                    <label>Font size<input type="number" id="mtInFontSize" min="16" max="140"></label>
+                    <label>Color<input type="color" id="mtInColor" value="#ffffff"></label>
+                  </div>
+                </div>
+                <button type="button" class="button button-primary" id="mtInspApply">Apply changes</button>
+              </div>
+            </aside>
+          </div>
+
+          <section class="panel mt-timeline-panel">
+            <div class="timeline-top">
+              <div class="mt-tl-tools">
+                <button type="button" class="timeline-tool" id="mtUndoBtn" title="Undo (Ctrl+Z)">↶ Undo</button>
+                <button type="button" class="timeline-tool" id="mtRedoBtn" title="Redo (Ctrl+Y)">↷ Redo</button>
+                <span class="tool-divider"></span>
+                <button type="button" class="timeline-tool" id="mtSplitBtn" title="Split at playhead">✂ Split</button>
+                <button type="button" class="timeline-tool" id="mtLeftBtn" title="Nudge earlier">← Nudge</button>
+                <button type="button" class="timeline-tool" id="mtRightBtn" title="Nudge later">Nudge →</button>
+                <button type="button" class="timeline-tool" id="mtDupBtn">▣ Duplicate</button>
+                <button type="button" class="timeline-tool danger-tool" id="mtDelBtn">⌫ Delete</button>
+              </div>
+              <div class="mt-tl-zoom">
+                <button type="button" class="zoom-button" id="mtZoomOut">−</button>
+                <span class="zoom-label" id="mtZoomLabel">100%</span>
+                <button type="button" class="zoom-button" id="mtZoomIn">+</button>
+              </div>
+            </div>
+            <div class="mt-tl-body">
+              <div class="mt-tl-labels">
+                <div class="ruler-spacer">TRACKS</div>
+                <div class="track-label video-label"><i>V1</i> Main Video</div>
+                <div class="track-label video-label"><i>V2</i> Overlay</div>
+                <div class="track-label video-label"><i>V3</i> B-Roll</div>
+                <div class="track-label audio-label"><i>A1</i> Main Audio</div>
+                <div class="track-label audio-label"><i>A2</i> Music</div>
+                <div class="track-label audio-label"><i>A3</i> SFX</div>
+                <div class="track-label text-label"><i>T1</i> Captions</div>
+                <div class="track-label text-label"><i>T2</i> Titles</div>
+              </div>
+              <div class="mt-tl-scroll" id="mtTlScroll">
+                <div class="mt-tl-canvas" id="mtTlCanvas">
+                  <div class="mt-ruler" id="mtRuler"></div>
+                  <div class="mt-lane" data-track="V1"></div>
+                  <div class="mt-lane" data-track="V2"></div>
+                  <div class="mt-lane" data-track="V3"></div>
+                  <div class="mt-lane audio-lane" data-track="A1"></div>
+                  <div class="mt-lane audio-lane" data-track="A2"></div>
+                  <div class="mt-lane audio-lane" data-track="A3"></div>
+                  <div class="mt-lane text-lane" data-track="T1"></div>
+                  <div class="mt-lane text-lane" data-track="T2"></div>
+                  <div class="mt-playhead" id="mtPlayhead"><span></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="mt-export-bar" id="mtExportBar" hidden>
+              <span id="mtExportStage">Exporting…</span>
+              <div class="vc-progress-track mt-exp-track"><div class="vc-progress-fill" id="mtExportFill"></div></div>
+              <a id="mtExportDownload" class="button button-primary" hidden download>↓ Download MP4</a>
+              <button type="button" class="button button-quiet" id="mtExportPreviewBtn" hidden>▶ Play Export</button>
+            </div>
+          </section>
+        </section>
 
         <section class="vc-view" id="styleProfilesView" hidden aria-label="Style Profiles">
           <div class="intro-row">
