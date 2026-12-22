@@ -34,8 +34,9 @@ python -m venv .venv
 ```
 
 ### 3. Motion Educator engine (local)
-Place/clone `motion-educator` into `workspace/motion-educator/`, then install Node dependencies and Chromium:
+Clone the official [zeative/motion-educator](https://github.com/zeative/motion-educator) repository into `workspace/motion-educator/`, then install Node dependencies and Chromium:
 ```powershell
+git clone https://github.com/zeative/motion-educator.git workspace\motion-educator
 cd workspace\motion-educator
 npm install
 npx playwright install chromium

@@ -262,6 +262,125 @@ class VideoCreationAPITests(unittest.TestCase):
         self.assertEqual(res.json()["status"], "failed")
         self.assertIn("interrupted", res.json()["error"].lower())
 
+    def test_total_upload_limit_rejected(self) -> None:
+        with mock.patch.object(svc, "MAX_MEDIA_BYTES", 10), mock.patch.object(svc, "MAX_TOTAL_MEDIA_BYTES", 12):
+            res = self.client.post(
+                "/api/video-creation/jobs",
+                data={
+                    "topic": "Total Limit Test",
+                    "script": "Hello world",
+                    "language": "en",
+                    "voice": "en-US-AriaNeural",
+                    "template": "glass",
+                },
+                files=[
+                    ("media", ("a.png", b"1234567", "image/png")),
+                    ("media", ("b.png", b"1234567", "image/png")),
+                ],
+            )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("150 mb", res.json()["detail"].lower())
+
+    def test_missing_engine_returns_503_with_message(self) -> None:
+        missing_health = {
+            "available": False,
+            "checks": {"render_script": False, "node_playwright": False},
+            "missing": ["render_script", "node_playwright"],
+            "message": "Missing required components: render_script, node_playwright. See README.md for setup instructions.",
+            "music_available": False,
+        }
+        with mock.patch.object(svc, "check_engine_health", return_value=missing_health):
+            opts = self.client.get("/api/video-creation/options")
+            self.assertEqual(opts.status_code, 200)
+            self.assertFalse(opts.json()["engine_available"])
+            self.assertIn("render_script", opts.json()["engine_health"]["missing"])
+
+            res = self.client.post(
+                "/api/video-creation/jobs",
+                data={
+                    "topic": "No Engine",
+                    "script": "Hello",
+                    "language": "en",
+                    "voice": "en-US-AriaNeural",
+                    "template": "glass",
+                },
+            )
+        self.assertEqual(res.status_code, 503)
+        self.assertIn("Missing required components", res.json()["detail"])
+
+    def test_failed_render_records_error(self) -> None:
+        def fake_tts(text: str, voice: str, out_mp3: Path) -> float:
+            out_mp3.write_bytes(b"fake-mp3")
+            return 3.0
+
+        with (
+            mock.patch.object(svc, "check_engine_health", return_value={"available": True, "missing": [], "message": "ok", "checks": {}, "music_available": False}),
+            mock.patch.object(svc, "_generate_narration", side_effect=fake_tts),
+            mock.patch.object(svc, "_run_render", side_effect=RuntimeError("Motion Educator render failed (exit code 1).")),
+        ):
+            job = svc.create_job(
+                topic="Render Fail",
+                script="Will fail during render.",
+                aspect_ratio="16:9",
+                language="en",
+                voice="en-US-AriaNeural",
+                template="glass",
+                enqueue=False,
+            )
+            svc._run_pipeline(job["job_id"])
+
+        res = self.client.get(f"/api/video-creation/jobs/{job['job_id']}")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["status"], "failed")
+        self.assertIn("render failed", res.json()["error"].lower())
+
+    def test_sequential_job_queue_runs_fifo_with_max_concurrency_one(self) -> None:
+        import threading
+        import time
+
+        active = 0
+        max_active = 0
+        order: list[str] = []
+        guard = threading.Lock()
+        done = threading.Event()
+
+        def fake_pipeline(job_id: str) -> None:
+            nonlocal active, max_active
+            with guard:
+                active += 1
+                max_active = max(max_active, active)
+                order.append(job_id)
+            time.sleep(0.08)
+            with guard:
+                active -= 1
+                svc._update_job(job_id, status="completed", progress=100, stage="Completed")
+                if len(order) == 2:
+                    done.set()
+
+        fake_health = {"available": True, "missing": [], "message": "ok", "checks": {}, "music_available": False}
+        with (
+            mock.patch.object(svc, "check_engine_health", return_value=fake_health),
+            mock.patch.object(svc, "_run_pipeline", side_effect=fake_pipeline),
+        ):
+            j1 = svc.create_job(
+                topic="First", script="One", aspect_ratio="16:9", language="en",
+                voice="en-US-AriaNeural", template="glass", enqueue=True,
+            )
+            j2 = svc.create_job(
+                topic="Second", script="Two", aspect_ratio="16:9", language="en",
+                voice="en-US-AriaNeural", template="glass", enqueue=True,
+            )
+            self.assertTrue(done.wait(timeout=5.0), "Sequential queue did not finish both jobs in time")
+
+        self.assertEqual(max_active, 1)
+        self.assertEqual(order, [j1["job_id"], j2["job_id"]])
+
+    def test_extract_video_frames_rejects_corrupt_video(self) -> None:
+        bad_vid = self.tmp_dir / "corrupt.mp4"
+        bad_vid.write_bytes(b"not-a-real-mp4-file")
+        with self.assertRaises(ValueError):
+            svc._extract_video_frames(bad_vid, self.tmp_dir, "bad", count=1)
+
 
 if __name__ == "__main__":
     unittest.main()
