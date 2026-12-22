@@ -425,11 +425,16 @@
       showToast('Timeline instance removed', 'The source clip remains in Project Media and can be added again.'); return;
     }
     if (action === 'duplicate') {
-      const duplicate = { id: makeId(), sourceId: selectedItem.sourceId, kind: 'duplicate', duplicateOf: selectedItem.id };
+      const duplicate = {
+        ...selectedItem,
+        id: makeId(),
+        kind: 'duplicate',
+        duplicateOf: selectedItem.id,
+      };
       timelineItems.push(duplicate);
       selectedTimelineId = duplicate.id;
       renderTimeline();
-      showToast('Timeline instance duplicated', 'This is another reference to the same source media; no file was copied.'); return;
+      showToast('Timeline instance duplicated', 'Copied segment trim and metadata so it exports in the edited timeline.'); return;
     }
     showToast(`${action === 'split' ? 'Split' : 'Trim'} is planned for Phase 5`, 'Precise clip editing is not connected in this prototype.');
   }));
