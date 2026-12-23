@@ -14,6 +14,7 @@ All data lives inside:
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
 import shutil
@@ -479,6 +480,9 @@ def _escape_ass_text(text: str) -> str:
 
 
 def _select_tamil_font_name() -> str:
+    configured_font = os.environ.get("FRAMELAB_TAMIL_FONT_PATH")
+    if configured_font and Path(configured_font).is_file():
+        return "Noto Sans Tamil"
     if Path("C:/Windows/Fonts/Nirmala.ttc").exists():
         return "Nirmala UI"
     if Path("C:/Windows/Fonts/latha.ttf").exists():
@@ -527,6 +531,9 @@ def _write_tamil_ass(ass_path: Path, t_clips: list[dict[str, Any]], out_w: int, 
 def _resolve_fontfile(text: str) -> str:
     """Pick an explicit font file so FFmpeg drawtext never relies on fontconfig on Windows."""
     has_tamil = _has_tamil(text)
+    configured_font = os.environ.get("FRAMELAB_TAMIL_FONT_PATH")
+    if has_tamil and configured_font and Path(configured_font).is_file():
+        return f"fontfile='{_escape_drawtext_path(Path(configured_font))}':text_shaping=1:"
     candidates = (
         [
             Path("C:/Windows/Fonts/Nirmala.ttc"),
@@ -723,7 +730,9 @@ def _run_project_export(project_id: str) -> None:
             _write_tamil_ass(ass_file, tamil_clips, out_w, out_h)
             ass_esc = _escape_drawtext_path(ass_file)
             v_next = "vt_tamil"
-            v_filters.append(f"[{v_curr}]ass='{ass_esc}'[{v_next}]")
+            font_dir = os.environ.get("FRAMELAB_FONT_DIR")
+            font_option = f":fontsdir='{_escape_drawtext_path(Path(font_dir))}'" if font_dir and Path(font_dir).is_dir() else ""
+            v_filters.append(f"[{v_curr}]ass='{ass_esc}'{font_option}[{v_next}]")
             v_curr = v_next
 
         # Ensure output always has a valid stereo audio stream

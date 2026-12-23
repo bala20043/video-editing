@@ -175,17 +175,18 @@ def detect_ai_provider() -> str | None:
 
 def check_engine_health() -> dict[str, Any]:
     """Verify Motion Educator files, Node deps, Chromium/Playwright, FFmpeg, and Edge TTS."""
+    motion_modules = Path(os.environ.get("FRAMELAB_MOTION_MODULES_DIR") or MOTION_ROOT / "node_modules")
     checks = {
         "motion_educator_dir": MOTION_ROOT.exists(),
         "render_script": RENDER_SCRIPT.exists(),
         "engine_script": ENGINE_SCRIPT.exists(),
         "templates_catalog": TEMPLATES_CATALOG.exists(),
-        "node_playwright": (MOTION_ROOT / "node_modules" / "playwright").exists(),
-        "node_gsap": (MOTION_ROOT / "node_modules" / "gsap").exists(),
-        "node_three": (MOTION_ROOT / "node_modules" / "three").exists(),
-        "node_cli": shutil.which("node") is not None,
-        "ffmpeg_cli": shutil.which("ffmpeg") is not None,
-        "ffprobe_cli": shutil.which("ffprobe") is not None,
+        "node_playwright": (motion_modules / "playwright").exists(),
+        "node_gsap": (motion_modules / "gsap").exists(),
+        "node_three": (motion_modules / "three").exists(),
+        "node_cli": bool(os.environ.get("FRAMELAB_NODE_PATH") and Path(os.environ["FRAMELAB_NODE_PATH"]).is_file()) or shutil.which("node") is not None,
+        "ffmpeg_cli": bool(os.environ.get("FRAMELAB_FFMPEG_PATH") and Path(os.environ["FRAMELAB_FFMPEG_PATH"]).is_file()) or shutil.which("ffmpeg") is not None,
+        "ffprobe_cli": bool(os.environ.get("FRAMELAB_FFPROBE_PATH") and Path(os.environ["FRAMELAB_FFPROBE_PATH"]).is_file()) or shutil.which("ffprobe") is not None,
         "edge_tts": importlib.util.find_spec("edge_tts") is not None,
     }
     missing = [name for name, ok in checks.items() if not ok]

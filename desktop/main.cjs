@@ -6,12 +6,15 @@ const { browserWindowOptions, isTrustedNavigation, CONTENT_SECURITY_POLICY } = r
 const { startBackend, stopBackend } = require('./backend-lifecycle.cjs');
 
 app.setName('FrameLab');
+app.setAppUserModelId('com.framelab.videoeditor');
 if (process.env.FRAMELAB_USER_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.FRAMELAB_USER_DATA_DIR));
 }
 
 const projectRoot = path.resolve(__dirname, '..');
 const backendDir = path.join(projectRoot, 'backend');
+const resourcesPath = process.resourcesPath;
+const packaged = app.isPackaged;
 let backend = null;
 let mainWindow = null;
 let shutdownStarted = false;
@@ -34,12 +37,15 @@ function applyContentSecurityPolicy() {
 
 function createWindow(baseUrl = null) {
   const options = browserWindowOptions(path.join(__dirname, 'preload.cjs'));
+  options.title = `FrameLab ${app.getVersion()}`;
+  if (packaged) options.icon = path.join(resourcesPath, 'FrameLab.ico');
   if (baseUrl) {
     options.webPreferences.additionalArguments = [`--framelab-api-base=${baseUrl}`];
   } else {
     delete options.webPreferences.preload;
   }
   const window = new BrowserWindow(options);
+  window.setTitle(`FrameLab ${app.getVersion()}`);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (baseUrl) {
     const trustedOrigin = new URL(baseUrl).origin;
@@ -72,6 +78,9 @@ async function openEditor() {
       projectRoot,
       backendDir,
       userDataPath: app.getPath('userData'),
+      resourcesPath,
+      packaged,
+      nodeExecutable: packaged ? process.execPath : null,
     });
     backend.child.once('exit', (code, signal) => {
       if (shutdownStarted) return;

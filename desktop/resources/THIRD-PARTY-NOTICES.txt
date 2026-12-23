@@ -1,0 +1,19 @@
+FrameLab bundles the runtime components listed below. Their original license and
+notice files are retained beside the installed resources when provided upstream.
+
+* Electron and Chromium: licenses and notices are distributed by Electron.
+* PyInstaller: GPL with an exception permitting distribution of generated executables;
+  see the PyInstaller license and bootloader exception at pyinstaller.org.
+* FastAPI, Uvicorn, Edge TTS, Supabase SDK, NumPy, SciPy, Pillow, SoundFile,
+  librosa, matplotlib, yt-dlp, and their transitive Python dependencies retain
+  their respective upstream licenses.
+* Motion Educator is MIT licensed. Its production Node dependencies retain their
+  respective upstream licenses.
+* Playwright and its Chromium build retain their respective upstream licenses.
+* Noto Sans Tamil Regular is licensed under the SIL Open Font License 1.1;
+  its license text is in fonts/OFL.txt.
+
+FFmpeg and FFprobe are not included in this installer. Users provide their own
+installation and are responsible for meeting the terms of that distribution.
+
+This summary is informational and does not replace the upstream license texts.

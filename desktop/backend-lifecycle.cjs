@@ -128,12 +128,14 @@ async function waitForHealth(baseUrl, {
   throw new Error(`FrameLab backend did not become healthy within ${timeoutMs} ms. ${lastError}`);
 }
 
-function ensureMotionWorkspaceLinks(engineRoot, workspaceRoot, symlink = fs.symlinkSync) {
+function ensureMotionWorkspaceLinks(engineRoot, workspaceRoot, symlink = fs.symlinkSync, modulesRoot = null) {
   const engineKit = path.join(engineRoot, 'kit');
   if (!fs.existsSync(engineKit)) return false;
   fs.mkdirSync(workspaceRoot, { recursive: true });
   const links = [['kit', engineKit]];
-  const engineModules = path.join(engineRoot, 'node_modules');
+  const engineTemplates = path.join(engineRoot, 'templates');
+  if (fs.existsSync(engineTemplates)) links.push(['templates', engineTemplates]);
+  const engineModules = modulesRoot || path.join(engineRoot, 'node_modules');
   if (fs.existsSync(engineModules)) links.push(['node_modules', engineModules]);
   for (const [name, source] of links) {
     const target = path.join(workspaceRoot, name);
@@ -148,18 +150,54 @@ function ensureMotionWorkspaceLinks(engineRoot, workspaceRoot, symlink = fs.syml
   return true;
 }
 
-async function startBackend({ projectRoot, backendDir, userDataPath, spawnImpl = spawn, env = process.env, run = spawnSync } = {}) {
+function resolveRuntimePaths({ projectRoot, resourcesPath, packaged = false }) {
+  if (packaged && !resourcesPath) throw new Error('Packaged FrameLab requires Electron resourcesPath.');
+  return packaged
+    ? {
+        backendExecutable: path.join(resourcesPath, 'backend', 'FrameLabBackend.exe'),
+        frontendDir: path.join(resourcesPath, 'frontend'),
+        motionEngineDir: path.join(resourcesPath, 'motion-educator'),
+        motionModulesDir: path.join(resourcesPath, 'motion-modules'),
+        playwrightBrowsersDir: path.join(resourcesPath, 'playwright-browsers'),
+      }
+    : {
+        backendExecutable: null,
+        frontendDir: projectRoot,
+        motionEngineDir: path.join(projectRoot, 'workspace', 'motion-educator'),
+        motionModulesDir: null,
+        playwrightBrowsersDir: null,
+      };
+}
+
+async function startBackend({
+  projectRoot,
+  backendDir,
+  userDataPath,
+  resourcesPath = null,
+  packaged = false,
+  nodeExecutable = null,
+  spawnImpl = spawn,
+  env = process.env,
+  run = spawnSync,
+} = {}) {
   const mediaTools = verifyMediaTools({ env, run });
-  const pythonPath = findPython(projectRoot, { env, run });
+  const runtimePaths = resolveRuntimePaths({ projectRoot, resourcesPath, packaged });
+  const backendExecutable = runtimePaths.backendExecutable;
+  if (packaged && !isFile(backendExecutable)) {
+    throw new Error(`The packaged FrameLab backend is missing: ${backendExecutable}`);
+  }
+  const pythonPath = packaged ? backendExecutable : findPython(projectRoot, { env, run });
   const port = await findAvailablePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const dataDir = path.join(userDataPath, 'data');
-  const motionEngineDir = env.FRAMELAB_MOTION_ENGINE_DIR || path.join(projectRoot, 'workspace', 'motion-educator');
+  const frontendDir = runtimePaths.frontendDir;
+  const motionEngineDir = env.FRAMELAB_MOTION_ENGINE_DIR || runtimePaths.motionEngineDir;
+  const motionModulesDir = env.FRAMELAB_MOTION_MODULES_DIR || runtimePaths.motionModulesDir;
   const motionWorkspaceDir = path.join(dataDir, 'motion-workspace');
   fs.mkdirSync(dataDir, { recursive: true });
 
   try {
-    ensureMotionWorkspaceLinks(motionEngineDir, motionWorkspaceDir);
+    ensureMotionWorkspaceLinks(motionEngineDir, motionWorkspaceDir, fs.symlinkSync, motionModulesDir);
   } catch (error) {
     throw new Error(`Could not prepare the desktop Motion Educator workspace under user data: ${error.message}`);
   }
@@ -173,17 +211,28 @@ async function startBackend({ projectRoot, backendDir, userDataPath, spawnImpl =
     ...env,
     PATH: [...new Set([...executableDirs, env.PATH || env.Path || ''].filter(Boolean))].join(path.delimiter),
     FRAMELAB_DATA_DIR: dataDir,
+    FRAMELAB_FRONTEND_DIR: frontendDir,
     FRAMELAB_MOTION_ENGINE_DIR: motionEngineDir,
+    FRAMELAB_MOTION_MODULES_DIR: motionModulesDir || '',
     FRAMELAB_MOTION_WORKSPACE_DIR: motionWorkspaceDir,
     FRAMELAB_FFMPEG_PATH: mediaTools.ffmpeg.path,
     FRAMELAB_FFPROBE_PATH: mediaTools.ffprobe.path,
-    FRAMELAB_NODE_PATH: findExecutable('node', { env }) || '',
+    FRAMELAB_TAMIL_FONT_PATH: packaged ? path.join(resourcesPath, 'fonts', 'NotoSansTamil-Regular.ttf') : (env.FRAMELAB_TAMIL_FONT_PATH || ''),
+    FRAMELAB_FONT_DIR: packaged ? path.join(resourcesPath, 'fonts') : (env.FRAMELAB_FONT_DIR || ''),
+    FRAMELAB_NODE_PATH: packaged ? (nodeExecutable || '') : (findExecutable('node', { env }) || ''),
+    ELECTRON_RUN_AS_NODE: packaged ? '1' : (env.ELECTRON_RUN_AS_NODE || ''),
+    NODE_PATH: packaged ? motionModulesDir : (env.NODE_PATH || ''),
+    PLAYWRIGHT_BROWSERS_PATH: packaged
+      ? runtimePaths.playwrightBrowsersDir
+      : (env.PLAYWRIGHT_BROWSERS_PATH || ''),
     PYTHONUNBUFFERED: '1',
     PYTHONUTF8: '1',
   };
-  const args = ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port), '--no-access-log'];
+  const args = packaged
+    ? ['--host', '127.0.0.1', '--port', String(port)]
+    : ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port), '--no-access-log'];
   const child = spawnImpl(pythonPath, args, {
-    cwd: backendDir,
+    cwd: packaged ? userDataPath : backendDir,
     env: backendEnv,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -249,6 +298,7 @@ module.exports = {
   findAvailablePort,
   waitForHealth,
   ensureMotionWorkspaceLinks,
+  resolveRuntimePaths,
   requestHealth,
   startBackend,
   stopBackend,

@@ -12,6 +12,7 @@ const {
   findAvailablePort,
   waitForHealth,
   ensureMotionWorkspaceLinks,
+  resolveRuntimePaths,
   verifyMediaTools,
   stopBackend,
 } = require('../backend-lifecycle.cjs');
@@ -31,6 +32,26 @@ test('navigation is limited to the backend origin', () => {
   assert.equal(isTrustedNavigation('https://example.com/', 'http://127.0.0.1:45123'), false);
   assert.equal(isTrustedNavigation('file:///C:/temp/page.html', 'http://127.0.0.1:45123'), false);
   assert.equal(isTrustedNavigation('javascript:alert(1)', 'http://127.0.0.1:45123'), false);
+});
+
+test('packaged runtime resolves resources independently of the development checkout', () => {
+  const layout = resolveRuntimePaths({ projectRoot: 'C:/dev/FrameLab', resourcesPath: 'C:/Program Files/FrameLab/resources', packaged: true });
+  assert.equal(layout.backendExecutable, path.join('C:/Program Files/FrameLab/resources', 'backend', 'FrameLabBackend.exe'));
+  assert.equal(layout.frontendDir, path.join('C:/Program Files/FrameLab/resources', 'frontend'));
+  assert.equal(layout.motionEngineDir, path.join('C:/Program Files/FrameLab/resources', 'motion-educator'));
+  assert.equal(layout.motionModulesDir, path.join('C:/Program Files/FrameLab/resources', 'motion-modules'));
+  assert.equal(layout.playwrightBrowsersDir, path.join('C:/Program Files/FrameLab/resources', 'playwright-browsers'));
+  assert.doesNotMatch(layout.frontendDir, /dev[\\/]FrameLab/);
+});
+
+test('installer manifest names the Windows application and preserves user data on uninstall', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(manifest.build.appId, 'com.framelab.videoeditor');
+  assert.equal(manifest.build.productName, 'FrameLab');
+  assert.equal(manifest.build.nsis.createStartMenuShortcut, true);
+  assert.equal(manifest.build.nsis.createDesktopShortcut, true);
+  assert.equal(manifest.build.nsis.deleteAppDataOnUninstall, false);
+  assert.match(manifest.build.nsis.uninstallDisplayName, /FrameLab/);
 });
 
 test('an available loopback port can be allocated and rebound', async () => {
@@ -98,17 +119,21 @@ test('FFmpeg and FFprobe are both checked before desktop startup', (t) => {
   assert.throws(() => verifyMediaTools({ env: { PATH: '' }, platform: 'win32', run: () => ({ status: 0 }) }), /ffmpeg was not found/);
 });
 
-test('Motion Educator workspace junctions point to the existing kit and dependency tree', (t) => {
+test('Motion Educator workspace junctions expose the engine, templates, and dependency tree', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'framelab-motion-link-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const engine = path.join(root, 'engine');
   const dataWorkspace = path.join(root, 'user-data', 'motion-workspace');
   fs.mkdirSync(path.join(engine, 'kit'), { recursive: true });
+  fs.mkdirSync(path.join(engine, 'templates', 'glass'), { recursive: true });
   fs.mkdirSync(path.join(engine, 'node_modules', 'gsap'), { recursive: true });
   fs.writeFileSync(path.join(engine, 'kit', 'engine.js'), '');
+  fs.writeFileSync(path.join(engine, 'templates', 'glass', 'template.json'), '{}');
   assert.equal(ensureMotionWorkspaceLinks(engine, dataWorkspace), true);
   assert.equal(fs.realpathSync.native(path.join(dataWorkspace, 'kit')), fs.realpathSync.native(path.join(engine, 'kit')));
+  assert.equal(fs.realpathSync.native(path.join(dataWorkspace, 'templates')), fs.realpathSync.native(path.join(engine, 'templates')));
   assert.equal(fs.realpathSync.native(path.join(dataWorkspace, 'node_modules')), fs.realpathSync.native(path.join(engine, 'node_modules')));
+  assert.equal(fs.existsSync(path.join(dataWorkspace, 'templates', 'glass', 'template.json')), true);
   assert.equal(ensureMotionWorkspaceLinks(engine, dataWorkspace), true, 'existing correct junctions should be reusable');
 });
 

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -10,7 +11,7 @@ from app.api.multitrack_editor import router as multitrack_router
 from app.api.style_editing import router as style_editing_router
 from app.api.video_creation import router as video_creation_router
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(os.environ.get("FRAMELAB_FRONTEND_DIR", Path(__file__).resolve().parents[2])).resolve()
 
 app = FastAPI(
     title="AI Video Editor API",

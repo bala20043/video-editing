@@ -1,14 +1,61 @@
 {
   "name": "framelab-desktop",
-  "version": "0.1.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Windows Electron desktop shell for the existing FrameLab editor",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.cjs"
+    "test": "node --test test/*.test.cjs",
+    "stage:runtime": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stage-runtime.ps1",
+    "build:installer": "npm run stage:runtime && electron-builder --win nsis",
+    "dist": "npm run build:installer"
+  },
+  "build": {
+    "appId": "com.framelab.videoeditor",
+    "productName": "FrameLab",
+      "copyright": "Copyright (c) 2026 FrameLab",
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "security.cjs",
+      "backend-lifecycle.cjs",
+      "package.json",
+      "!test/**",
+      "!scripts/**",
+      "!resources/**"
+    ],
+    "extraResources": [
+      { "from": "build-runtime/frontend", "to": "frontend" },
+      { "from": "build-runtime/backend", "to": "backend" },
+      { "from": "build-runtime/motion-educator", "to": "motion-educator" },
+      { "from": "build-runtime/motion-modules", "to": "motion-modules" },
+      { "from": "build-runtime/playwright-browsers", "to": "playwright-browsers" },
+      { "from": "resources/FrameLab.ico", "to": "FrameLab.ico" },
+      { "from": "resources/fonts", "to": "fonts" },
+      { "from": "resources/THIRD-PARTY-NOTICES.txt", "to": "THIRD-PARTY-NOTICES.txt" }
+    ],
+    "win": {
+      "icon": "resources/FrameLab.ico",
+      "artifactName": "FrameLab-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "FrameLab",
+      "uninstallDisplayName": "FrameLab",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    }
   },
   "devDependencies": {
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.0.12"
   }
 }
