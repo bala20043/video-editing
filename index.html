@@ -15,6 +15,7 @@
   <script src="multitrack.js" defer></script>
   <script src="auto_edit.js" defer></script>
   <script src="assistant.js" defer></script>
+  <script src="cloud.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -28,6 +29,7 @@
         <button class="nav-item" data-nav="AI Video Creation"><span class="nav-icon" aria-hidden="true">✦</span>AI Video Creation</button>
         <button class="nav-item" data-nav="Media Library"><span class="nav-icon" aria-hidden="true">▤</span>Media Library</button>
         <button class="nav-item" data-nav="Style Profiles"><span class="nav-icon" aria-hidden="true">✳</span>Style Profiles</button>
+        <button class="nav-item" data-nav="Cloud Projects"><span class="nav-icon" aria-hidden="true">☁</span>Cloud Projects</button>
       </nav>
       <div class="side-label projects-label">PROJECTS <button class="tiny-add" id="newProjectButton" title="New project" aria-label="New project">+</button></div>
       <button class="project-link active-project" id="currentProjectButton"><span class="project-dot" aria-hidden="true"></span>Untitled project <span class="more" aria-hidden="true">···</span></button>
@@ -546,6 +548,163 @@
               <div class="media-empty">No generated videos yet.</div>
             </div>
           </section>
+        </section>
+
+        <!-- Phase H: Cloud Web UI (Auth, Dashboard, Editable Projects & Versioning) -->
+        <section class="cw-view" id="cloudView" aria-label="Cloud Projects" hidden>
+          <section class="intro-row">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> FRAMELAB CLOUD · PHASE H</div>
+              <h1>Editable <em>projects.</em></h1>
+              <p>Manage versioned AI video projects across sessions. Cloud mode requires Supabase authentication; Local mode keeps projects on this device.</p>
+            </div>
+            <div class="cw-mode-row">
+              <span class="vc-engine-badge" id="cwModeBadge"><span class="status-dot"></span><span id="cwModeText">Checking mode…</span></span>
+              <button type="button" class="button button-quiet" id="cwLogoutBtn" hidden>Log out</button>
+            </div>
+          </section>
+
+          <div class="coming-soon-banner" id="cwWorkerBanner" role="note">
+            <strong>Cloud rendering worker notice</strong>
+            <span>A dedicated cloud rendering worker is scheduled for a future phase. In Cloud Mode you can manage accounts, editable manifests, and version history; rendering currently uses your local Motion Educator engine when available.</span>
+          </div>
+
+          <div class="cw-alert" id="cwGlobalAlert" role="alert" hidden></div>
+
+          <!-- Auth Gate (shown in Cloud Mode when signed out) -->
+          <section class="panel cw-auth-panel" id="cwAuthPanel" hidden>
+            <div class="cw-auth-tabs" role="tablist" aria-label="Authentication mode">
+              <button type="button" class="cw-tab active" id="cwTabLogin" role="tab" aria-selected="true">Log in</button>
+              <button type="button" class="cw-tab" id="cwTabSignup" role="tab" aria-selected="false">Sign up</button>
+            </div>
+            <form id="cwAuthForm" class="cw-auth-form" novalidate>
+              <div class="vc-field" id="cwDisplayNameWrap" hidden>
+                <label for="cwDisplayName">Display name</label>
+                <input type="text" id="cwDisplayName" maxlength="80" placeholder="Your name">
+              </div>
+              <div class="vc-field">
+                <label for="cwEmail">Email address</label>
+                <input type="email" id="cwEmail" required autocomplete="email" placeholder="you@example.com">
+              </div>
+              <div class="vc-field">
+                <label for="cwPassword">Password</label>
+                <input type="password" id="cwPassword" required minlength="8" autocomplete="current-password" placeholder="At least 8 characters">
+              </div>
+              <div class="cw-alert error" id="cwAuthError" role="alert" hidden></div>
+              <button type="submit" class="button button-primary" id="cwAuthSubmitBtn">Log in</button>
+            </form>
+          </section>
+
+          <!-- Authenticated / Local Dashboard -->
+          <div id="cwDashboard" hidden>
+            <div class="cw-account-bar panel">
+              <div>
+                <div class="section-kicker">ACCOUNT</div>
+                <strong id="cwUserLabel">Local desktop workspace</strong>
+                <small id="cwUserSub">Projects stored locally on this device</small>
+              </div>
+              <div class="cw-account-actions">
+                <input type="search" id="cwSearchInput" class="cw-search" placeholder="Search projects…" aria-label="Search projects">
+                <button type="button" class="button button-quiet" id="cwRefreshBtn">↻ Refresh</button>
+                <button type="button" class="button button-primary" id="cwNewProjectBtn">＋ New Project</button>
+              </div>
+            </div>
+
+            <div class="cw-grid">
+              <!-- Projects list -->
+              <section class="panel">
+                <div class="panel-heading">
+                  <div>
+                    <div class="section-kicker">RECENT PROJECTS</div>
+                    <h2>Editable project library</h2>
+                  </div>
+                  <span class="count-pill" id="cwProjectCount">0</span>
+                </div>
+                <div class="cw-project-list" id="cwProjectList">
+                  <div class="media-empty">No editable projects yet. Click New Project to create one.</div>
+                </div>
+              </section>
+
+              <!-- Project editor + versions -->
+              <section class="panel" id="cwDetailPanel">
+                <div class="panel-heading">
+                  <div>
+                    <div class="section-kicker">PROJECT MANIFEST</div>
+                    <h2 id="cwDetailTitle">Select or create a project</h2>
+                  </div>
+                  <span class="phase-tag" id="cwDetailStatus">DRAFT</span>
+                </div>
+                <div class="media-empty" id="cwDetailEmpty">Choose a project from the list or click New Project to edit narration, template settings, and version history.</div>
+                <form id="cwProjectForm" class="cw-project-form" hidden>
+                  <div class="vc-field">
+                    <label for="cwProjTitle">Project title</label>
+                    <input type="text" id="cwProjTitle" maxlength="160" required>
+                  </div>
+                  <div class="vc-field">
+                    <label for="cwProjDesc">Description</label>
+                    <input type="text" id="cwProjDesc" maxlength="1000" placeholder="Optional project notes">
+                  </div>
+                  <div class="vc-controls-grid">
+                    <div class="vc-field">
+                      <label for="cwProjLang">Language</label>
+                      <select id="cwProjLang"><option value="en">English</option><option value="ta">Tamil (தமிழ்)</option></select>
+                    </div>
+                    <div class="vc-field">
+                      <label for="cwProjVoice">Voice</label>
+                      <select id="cwProjVoice">
+                        <option value="en-US-AriaNeural">Aria (English US)</option>
+                        <option value="en-US-GuyNeural">Guy (English US)</option>
+                        <option value="en-IN-NeerjaNeural">Neerja (English IN)</option>
+                        <option value="ta-IN-PallaviNeural">Pallavi (Tamil IN)</option>
+                        <option value="ta-IN-ValluvarNeural">Valluvar (Tamil IN)</option>
+                      </select>
+                    </div>
+                    <div class="vc-field">
+                      <label for="cwProjTemplate">Template</label>
+                      <select id="cwProjTemplate">
+                        <option value="glass">Graphite Glass</option>
+                        <option value="cosmos">Cosmos</option>
+                        <option value="cutaway">Studio Cutaway</option>
+                        <option value="blueprint">Blueprint</option>
+                        <option value="chalkboard">Chalkboard</option>
+                      </select>
+                    </div>
+                    <div class="vc-field">
+                      <label for="cwProjAspect">Aspect ratio</label>
+                      <select id="cwProjAspect">
+                        <option value="16:9">Landscape (16:9)</option>
+                        <option value="9:16">Vertical (9:16)</option>
+                        <option value="1:1">Square (1:1)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="vc-field">
+                    <label for="cwProjScript">Narration script</label>
+                    <textarea id="cwProjScript" rows="5" maxlength="20000" placeholder="Write or edit your narration script…"></textarea>
+                  </div>
+                  <div class="cw-form-actions">
+                    <button type="submit" class="button button-primary" id="cwSaveProjectBtn">Save new version</button>
+                    <button type="button" class="button button-quiet" id="cwDuplicateBtn">Duplicate</button>
+                    <button type="button" class="button button-quiet" id="cwRerenderBtn">Re-render</button>
+                  </div>
+                </form>
+
+                <!-- Referenced media & assets -->
+                <div class="cw-subbox" id="cwAssetsBox" hidden>
+                  <div class="section-kicker">MEDIA &amp; REFERENCES</div>
+                  <div id="cwAssetsList" class="cw-assets-list"></div>
+                  <small class="vc-muted-hint">Direct cloud asset upload/signed-download endpoints are planned for Phase I; existing manifest asset IDs are preserved safely.</small>
+                </div>
+
+                <!-- Version history -->
+                <div class="cw-subbox" id="cwVersionsBox" hidden>
+                  <div class="section-kicker">VERSION HISTORY</div>
+                  <p class="cw-note">Restoring an earlier version creates a new snapshot and preserves newer versions.</p>
+                  <div id="cwVersionList" class="cw-version-list"></div>
+                </div>
+              </section>
+            </div>
+          </div>
         </section>
 
         <footer class="app-footer"><span>FRAME<span>LAB</span> <i>·</i> LOCAL CREATIVE TOOLS</span><span>Phase 1 · Frontend prototype</span></footer>

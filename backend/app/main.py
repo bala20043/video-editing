@@ -6,7 +6,9 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
+from app.api.auth import router as auth_router
 from app.api.auto_editing import router as auto_edit_router
+from app.api.editable_projects import router as editable_projects_router
 from app.api.editing_assistant import router as assistant_router
 from app.api.multitrack_editor import router as multitrack_router
 from app.api.style_editing import router as style_editing_router
@@ -20,27 +22,40 @@ app = FastAPI(
     version="1.2.0",
 )
 
+_DEFAULT_CORS_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:5500",
+    "http://localhost:5500",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "null",
+]
+
+
+def _resolve_cors_origins() -> list[str]:
+    raw = (os.environ.get("FRAMELAB_CORS_ORIGINS") or "").strip()
+    if not raw:
+        return list(_DEFAULT_CORS_ORIGINS)
+    origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    return origins or list(_DEFAULT_CORS_ORIGINS)
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:8000",
-        "http://localhost:8000",
-        "http://127.0.0.1:5500",
-        "http://localhost:5500",
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-        "null",
-    ],
+    allow_origins=_resolve_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(video_creation_router)
 app.include_router(style_editing_router)
 app.include_router(multitrack_router)
 app.include_router(auto_edit_router)
 app.include_router(assistant_router)
+app.include_router(editable_projects_router)
 
 
 @app.get("/health")
@@ -98,3 +113,8 @@ def serve_auto_edit_js():
 @app.get("/assistant.js")
 def serve_assistant_js():
     return FileResponse(REPO_ROOT / "assistant.js", media_type="application/javascript")
+
+
+@app.get("/cloud.js")
+def serve_cloud_js():
+    return FileResponse(REPO_ROOT / "cloud.js", media_type="application/javascript")
