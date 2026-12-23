@@ -1,5 +1,6 @@
 param(
   [string]$Python = "",
+  [string]$BuildVenv = "",
   [string]$MotionRoot = "",
   [string]$BrowserCache = ""
 )
@@ -11,11 +12,39 @@ $stageRoot = Join-Path $desktopRoot 'build-runtime'
 $backendStage = Join-Path $stageRoot 'backend'
 $motionStage = Join-Path $stageRoot 'motion-educator'
 
-if ([string]::IsNullOrWhiteSpace($Python)) {
-  $Python = Join-Path $projectRoot '.venv\Scripts\python.exe'
+function Test-PythonExecutable([string]$Candidate) {
+  if ([string]::IsNullOrWhiteSpace($Candidate) -or -not (Test-Path -LiteralPath $Candidate -PathType Leaf)) { return $false }
+  try {
+    & $Candidate -c 'import sys' 2>$null
+    return ($LASTEXITCODE -eq 0)
+  } catch {
+    return $false
+  }
 }
-if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
-  throw "Build Python was not found at '$Python'. Pass -Python with a working Windows Python interpreter."
+
+if ([string]::IsNullOrWhiteSpace($Python)) {
+  $pythonCandidates = [System.Collections.Generic.List[string]]::new()
+  $pythonCandidates.Add((Join-Path $projectRoot '.venv\Scripts\python.exe'))
+  foreach ($registryRoot in @(
+    'HKCU:\SOFTWARE\Python\PythonCore',
+    'HKLM:\SOFTWARE\Python\PythonCore',
+    'HKLM:\SOFTWARE\WOW6432Node\Python\PythonCore'
+  )) {
+    Get-ChildItem -LiteralPath $registryRoot -ErrorAction SilentlyContinue | ForEach-Object {
+      $installKey = Join-Path $_.PSPath 'InstallPath'
+      $install = Get-ItemProperty -LiteralPath $installKey -ErrorAction SilentlyContinue
+      if ($install.ExecutablePath) { $pythonCandidates.Add([string]$install.ExecutablePath) }
+      elseif ($install.'(default)') { $pythonCandidates.Add((Join-Path ([string]$install.'(default)') 'python.exe')) }
+    }
+  }
+  foreach ($commandName in @('py.exe','python.exe')) {
+    $command = Get-Command $commandName -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command -and $command.Source) { $pythonCandidates.Add($command.Source) }
+  }
+  $Python = $pythonCandidates | Select-Object -Unique | Where-Object { Test-PythonExecutable $_ } | Select-Object -First 1
+}
+if (-not (Test-PythonExecutable $Python)) {
+  throw "A working Windows Python interpreter was not found. Install Python 3.12+ or pass -Python with a working interpreter path. Existing virtual environments were left untouched."
 }
 if ([string]::IsNullOrWhiteSpace($MotionRoot)) {
   $MotionRoot = Join-Path $projectRoot 'workspace\motion-educator'
@@ -32,11 +61,32 @@ foreach ($name in @('index.html','styles.css','app.js','multitrack.js','auto_edi
 }
 
 # Build the backend in an isolated virtual environment so the existing project .venv is untouched.
-$buildVenv = Join-Path $desktopRoot '.packaging-venv'
+$buildVenv = if ([string]::IsNullOrWhiteSpace($BuildVenv)) {
+  Join-Path $desktopRoot '.packaging-venv'
+} elseif ([System.IO.Path]::IsPathRooted($BuildVenv)) {
+  $BuildVenv
+} else {
+  Join-Path $desktopRoot $BuildVenv
+}
 $buildPython = Join-Path $buildVenv 'Scripts\python.exe'
+if (Test-Path -LiteralPath $buildPython -PathType Leaf) {
+  if (-not (Test-PythonExecutable $buildPython)) {
+    if (-not [string]::IsNullOrWhiteSpace($BuildVenv)) {
+      throw "The specified packaging Python environment at '$buildVenv' exists but does not run; it was left untouched. Pass -BuildVenv with a new environment path."
+    }
+    $buildVenv = Join-Path $desktopRoot '.packaging-venv-rebuilt'
+    $buildPython = Join-Path $buildVenv 'Scripts\python.exe'
+    if ((Test-Path -LiteralPath $buildPython -PathType Leaf) -and -not (Test-PythonExecutable $buildPython)) {
+      throw "The fallback packaging environment at '$buildVenv' exists but does not run; it was left untouched. Pass -BuildVenv with a new environment path."
+    }
+  }
+}
 if (-not (Test-Path -LiteralPath $buildPython -PathType Leaf)) {
   & $Python -m venv $buildVenv
   if ($LASTEXITCODE -ne 0) { throw "Could not create the isolated packaging Python environment (exit $LASTEXITCODE)." }
+}
+if (-not (Test-PythonExecutable $buildPython)) {
+  throw "The packaging Python environment at '$buildVenv' did not start after creation; it was left in place for inspection."
 }
 & $buildPython -m pip install --disable-pip-version-check -r (Join-Path $projectRoot 'backend\requirements.txt') numpy Pillow scipy soundfile librosa pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "Installing backend packaging requirements failed (exit $LASTEXITCODE)." }

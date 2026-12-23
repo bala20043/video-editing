@@ -8,6 +8,7 @@ node_modules/
 dist/
 build/
 desktop/.packaging-venv/
+desktop/.packaging-venv-*/
 desktop/backend-dist/
 desktop/backend-work/
 desktop/FrameLabBackend.spec
