@@ -26,11 +26,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import data_root
+
 import numpy as np
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-STYLE_ROOT = REPO_ROOT / "workspace" / "style-editing"
+STYLE_ROOT = data_root(REPO_ROOT) / "style-editing"
 PROFILES_ROOT = STYLE_ROOT / "profiles"
 EDITS_ROOT = STYLE_ROOT / "edits"
 

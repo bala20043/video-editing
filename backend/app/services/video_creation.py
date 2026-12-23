@@ -27,10 +27,13 @@ from typing import Any
 
 import httpx
 
+from app.data_paths import motion_engine_root, motion_workspace_root
+
 # Project directories (resolved from backend/app/services/video_creation.py)
 REPO_ROOT = Path(__file__).resolve().parents[3]
-MOTION_ROOT = REPO_ROOT / "workspace" / "motion-educator"
-GENERATED_ROOT = MOTION_ROOT / "generated"
+MOTION_ROOT = motion_engine_root(REPO_ROOT)
+MOTION_WORKSPACE_ROOT = motion_workspace_root(MOTION_ROOT)
+GENERATED_ROOT = MOTION_WORKSPACE_ROOT / "generated"
 TEMPLATES_CATALOG = MOTION_ROOT / "templates" / "catalog.json"
 RENDER_SCRIPT = MOTION_ROOT / "kit" / "tools" / "render.mjs"
 ENGINE_SCRIPT = MOTION_ROOT / "kit" / "engine" / "motion.js"
@@ -894,16 +897,14 @@ film.finish();
 def _run_render(job_id: str, job_dir: Path, total_duration: float) -> Path:
     out_dir = job_dir / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
-    rel_film = f"generated/{job_id}"
-    rel_out = f"generated/{job_id}/out"
     total_frames_est = max(1, int(round(total_duration * 30)))
 
     cmd = [
-        "node",
-        "kit/tools/render.mjs",
-        rel_film,
+        os.environ.get("FRAMELAB_NODE_PATH") or shutil.which("node") or "node",
+        str(RENDER_SCRIPT),
+        str(job_dir),
         "--dir",
-        rel_out,
+        str(out_dir),
         "--fps",
         "30",
         "--jobs",

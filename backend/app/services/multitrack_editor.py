@@ -25,8 +25,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import data_root
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PROJECTS_ROOT = REPO_ROOT / "workspace" / "projects"
+PROJECTS_ROOT = data_root(REPO_ROOT) / "projects"
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{4,48}$")
 ASSET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,64}$")
