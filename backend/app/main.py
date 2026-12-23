@@ -1,7 +1,8 @@
+import hmac
 import os
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -48,6 +49,18 @@ def health_check():
         "status": "healthy",
         "service": "AI Video Editor API",
     }
+
+
+@app.post("/desktop/shutdown", include_in_schema=False)
+def desktop_shutdown(x_framelab_shutdown_token: str | None = Header(default=None)):
+    token = os.environ.get("FRAMELAB_SHUTDOWN_TOKEN")
+    server = getattr(app.state, "desktop_server", None)
+    if not token or server is None:
+        raise HTTPException(status_code=404, detail="Desktop shutdown is unavailable.")
+    if not x_framelab_shutdown_token or not hmac.compare_digest(x_framelab_shutdown_token, token):
+        raise HTTPException(status_code=403, detail="Invalid desktop shutdown token.")
+    server.should_exit = True
+    return {"status": "shutting_down"}
 
 
 @app.get("/api")

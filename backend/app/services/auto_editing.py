@@ -394,7 +394,9 @@ def create_auto_edit(
                 excluded = [(a, b) for a, b in report["black_intervals"] if b - a >= 1.0 and b > lo and a < hi]
                 for black_start, black_end in excluded + [(hi, hi)]:
                     clean_end = min(hi, black_start)
-                    if clean_end - cursor_src >= 0.4:
+                    # Multi-Track clips have a 0.2s minimum. Retain shorter valid
+                    # non-black spans down to that supported floor.
+                    if clean_end - cursor_src >= 0.2:
                         selected.append({
                             "asset_id": asset["id"], "original_name": asset["original_name"],
                             "start": round(cursor_src, 2), "end": round(clean_end, 2),

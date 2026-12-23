@@ -539,16 +539,32 @@ def _extract_video_frames(video_path: Path, media_dir: Path, stem: str, count: i
 
 
 def _generate_narration(script_text: str, voice_id: str, out_mp3: Path) -> float:
-    import edge_tts
+    partial_mp3 = out_mp3.with_name(f"{out_mp3.stem}.partial{out_mp3.suffix}")
+    partial_mp3.unlink(missing_ok=True)
+    out_mp3.unlink(missing_ok=True)
 
-    async def _run() -> None:
-        communicate = edge_tts.Communicate(script_text, voice_id)
-        await communicate.save(str(out_mp3))
+    try:
+        import edge_tts
 
-    asyncio.run(_run())
-    if not out_mp3.exists() or out_mp3.stat().st_size == 0:
-        raise RuntimeError("Narration audio file was empty or not created.")
-    return _probe_duration(out_mp3)
+        async def _run() -> None:
+            communicate = edge_tts.Communicate(script_text, voice_id)
+            await communicate.save(str(partial_mp3))
+
+        asyncio.run(_run())
+        if not partial_mp3.exists() or partial_mp3.stat().st_size == 0:
+            raise RuntimeError("the service returned an empty audio file")
+        duration = _probe_duration(partial_mp3)
+        if duration <= 0:
+            raise RuntimeError("the service returned audio with no readable duration")
+        partial_mp3.replace(out_mp3)
+        return duration
+    except Exception as exc:
+        partial_mp3.unlink(missing_ok=True)
+        out_mp3.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"Edge TTS could not create valid narration for voice '{voice_id}'. "
+            f"Check the internet connection and Edge TTS service, then retry. Details: {exc}"
+        ) from exc
 
 
 def _write_motion_project(

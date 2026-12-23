@@ -46,7 +46,7 @@ def get_auto_edit_options():
 @router.post("/jobs", status_code=202)
 async def create_auto_edit_job(
     instruction: str = Form("Create an engaging highlight reel"),
-    edit_mode: str = Form("duration"),
+    edit_mode: str = Form("full"),
     target_duration: float | None = Form(None, ge=3, le=600),
     source_start: float | None = Form(None, ge=0),
     source_end: float | None = Form(None, gt=0),

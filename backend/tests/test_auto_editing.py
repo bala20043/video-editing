@@ -48,6 +48,47 @@ class AutoEditingAPITests(unittest.TestCase):
         self.assertEqual(bad.status_code, 400)
         self.assertIn("Unsupported format", bad.json()["detail"])
 
+    def test_omitted_mode_and_target_defaults_to_full_video(self) -> None:
+        vid = self.tmp / "default-full.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc=duration=4:size=320x180:rate=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vid),
+        ], check=True)
+        with vid.open("rb") as f:
+            response = self.client.post(
+                "/api/auto-edit/jobs",
+                data={"include_title": "false"},
+                files={"raw_videos": ("default-full.mp4", f, "video/mp4")},
+            )
+        self.assertEqual(response.status_code, 202, response.text)
+        data = response.json()
+        self.assertEqual(data["edit_mode"], "full")
+        self.assertIsNone(data["requested_duration"])
+        self.assertAlmostEqual(data["original_duration"], 4.0, delta=0.25)
+        self.assertAlmostEqual(data["actual_duration"], 4.0, delta=0.25)
+
+    def test_selected_duration_mode_requires_valid_target(self) -> None:
+        vid = self.tmp / "duration-validation.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc=duration=4:size=320x180:rate=10", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vid),
+        ], check=True)
+        with vid.open("rb") as f:
+            missing = self.client.post(
+                "/api/auto-edit/jobs",
+                data={"edit_mode": "duration"},
+                files={"raw_videos": ("duration-validation.mp4", f, "video/mp4")},
+            )
+        self.assertEqual(missing.status_code, 400, missing.text)
+        self.assertIn("requires a target", missing.json()["detail"])
+        with vid.open("rb") as f:
+            too_short = self.client.post(
+                "/api/auto-edit/jobs",
+                data={"edit_mode": "duration", "target_duration": "2"},
+                files={"raw_videos": ("duration-validation.mp4", f, "video/mp4")},
+            )
+        self.assertEqual(too_short.status_code, 422, too_short.text)
+
     def test_auto_edit_skips_black_adds_music_title_and_exports_real_mp4(self) -> None:
         vid = self.tmp / "black_and_active.mp4"
         mus = self.tmp / "bgm.wav"
@@ -170,6 +211,26 @@ class AutoEditingAPITests(unittest.TestCase):
             )
         self.assertEqual(invalid.status_code, 400)
         self.assertIn("exceeds", invalid.json()["detail"])
+
+    def test_full_mode_preserves_valid_short_non_black_spans(self) -> None:
+        vid = self.tmp / "short-valid-span.mp4"
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=320x180:r=15:d=1.5",
+            "-f", "lavfi", "-i", "testsrc=duration=0.3:size=320x180:rate=15",
+            "-f", "lavfi", "-i", "color=c=black:s=320x180:r=15:d=1.5",
+            "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]", "-map", "[v]",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(vid),
+        ], check=True)
+        with vid.open("rb") as f:
+            response = self.client.post(
+                "/api/auto-edit/jobs",
+                data={"edit_mode": "full", "include_title": "false"},
+                files={"raw_videos": ("short-valid-span.mp4", f, "video/mp4")},
+            )
+        self.assertEqual(response.status_code, 202, response.text)
+        clips = response.json()["selected_clips"]
+        self.assertTrue(any(0.2 <= clip["duration"] < 0.4 for clip in clips), clips)
 
     def test_long_source_scoring_visits_chunks_after_first_minute(self) -> None:
         vid = self.tmp / "over-one-minute.mp4"

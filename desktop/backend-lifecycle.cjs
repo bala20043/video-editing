@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 
 function isFile(candidate) {
@@ -194,6 +195,7 @@ async function startBackend({
   const motionEngineDir = env.FRAMELAB_MOTION_ENGINE_DIR || runtimePaths.motionEngineDir;
   const motionModulesDir = env.FRAMELAB_MOTION_MODULES_DIR || runtimePaths.motionModulesDir;
   const motionWorkspaceDir = path.join(dataDir, 'motion-workspace');
+  const shutdownToken = crypto.randomBytes(32).toString('hex');
   fs.mkdirSync(dataDir, { recursive: true });
 
   try {
@@ -227,10 +229,11 @@ async function startBackend({
       : (env.PLAYWRIGHT_BROWSERS_PATH || ''),
     PYTHONUNBUFFERED: '1',
     PYTHONUTF8: '1',
+    FRAMELAB_SHUTDOWN_TOKEN: shutdownToken,
   };
   const args = packaged
     ? ['--host', '127.0.0.1', '--port', String(port)]
-    : ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port), '--no-access-log'];
+    : [path.join(backendDir, 'desktop_entry.py'), '--host', '127.0.0.1', '--port', String(port)];
   const child = spawnImpl(pythonPath, args, {
     cwd: packaged ? userDataPath : backendDir,
     env: backendEnv,
@@ -265,30 +268,61 @@ async function startBackend({
     const detail = startupError?.message || error.message;
     throw new Error(`${detail}${output.trim() ? `\n\nBackend output:\n${output.trim()}` : ''}`);
   }
-  return { child, baseUrl, port, dataDir, motionWorkspaceDir, mediaTools, pythonPath };
+  return { child, baseUrl, port, shutdownToken, dataDir, motionWorkspaceDir, mediaTools, pythonPath };
 }
 
-async function waitForChildClose(child, timeoutMs) {
+async function waitForChildExit(child, timeoutMs) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return true;
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), timeoutMs);
-    child.once('close', () => {
+    let settled = false;
+    const finish = (exited) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      resolve(true);
-    });
+      child.removeListener?.('exit', onExit);
+      resolve(exited);
+    };
+    const onExit = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    child.once('exit', onExit);
+    if (child.exitCode !== null || child.signalCode !== null) finish(true);
   });
 }
 
-async function stopBackend(child, { platform = process.platform, run = spawnSync } = {}) {
+function requestBackendShutdown(baseUrl, token, request = http.request) {
+  return new Promise((resolve, reject) => {
+    const target = new URL('/desktop/shutdown', baseUrl);
+    const req = request(target, {
+      method: 'POST',
+      headers: { 'x-framelab-shutdown-token': token, connection: 'close' },
+      timeout: 1500,
+    }, (res) => {
+      res.resume();
+      res.once('end', () => (res.statusCode === 200 ? resolve(true) : reject(new Error(`HTTP ${res.statusCode}`))));
+    });
+    req.once('timeout', () => req.destroy(new Error('Shutdown request timed out.')));
+    req.once('error', reject);
+    req.end();
+  });
+}
+
+async function stopBackend(backend, { platform = process.platform, run = spawnSync, shutdownRequest = requestBackendShutdown } = {}) {
+  const child = backend?.child || backend;
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  child.kill('SIGTERM');
-  if (await waitForChildClose(child, 2500)) return;
+  if (backend?.baseUrl && backend?.shutdownToken) {
+    try {
+      await shutdownRequest(backend.baseUrl, backend.shutdownToken);
+      if (await waitForChildExit(child, 8000)) return;
+    } catch (error) {
+      process.stderr.write(`[FrameLab backend] Graceful shutdown request failed: ${error.message}\n`);
+    }
+  }
   if (platform === 'win32' && child.pid) {
     run('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
   } else {
     child.kill('SIGKILL');
   }
-  await waitForChildClose(child, 1500);
+  await waitForChildExit(child, 3000);
 }
 
 module.exports = {
@@ -300,6 +334,7 @@ module.exports = {
   ensureMotionWorkspaceLinks,
   resolveRuntimePaths,
   requestHealth,
+  requestBackendShutdown,
   startBackend,
   stopBackend,
 };

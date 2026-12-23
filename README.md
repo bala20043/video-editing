@@ -56,7 +56,7 @@ Open `http://127.0.0.1:8000`. The Electron development shell can be run from `de
 
 ## AI Auto Edit
 
-- **Edit Full Video** analyzes each complete source sequentially in bounded 60-second visual-sampling chunks and keeps its footage, excluding only detected black intervals lasting at least one second. Silence is analyzed and reported but is retained to avoid removing meaningful pauses.
+- **Edit Full Video** analyzes each complete source sequentially in bounded 60-second visual-sampling chunks and keeps its footage, excluding only detected black intervals lasting at least one second. Valid non-black spans of at least 0.2 seconds are retained (the Multi-Track clip minimum). Silence is analyzed and reported but is retained to avoid removing meaningful pauses.
 - **Edit to Selected Duration** ranks non-overlapping candidate windows and aims for the requested 3–600 second duration. A source shorter than the target can produce a shorter result.
 - **Edit Custom Source Range** validates start/end against every uploaded video, then analyzes and edits that source span.
 

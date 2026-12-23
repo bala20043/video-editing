@@ -137,15 +137,38 @@ test('Motion Educator workspace junctions expose the engine, templates, and depe
   assert.equal(ensureMotionWorkspaceLinks(engine, dataWorkspace), true, 'existing correct junctions should be reusable');
 });
 
-test('backend shutdown requests process termination', async () => {
+test('backend shutdown requests the authenticated graceful endpoint first', async () => {
   const child = new EventEmitter();
   child.exitCode = null;
   child.signalCode = null;
-  child.kill = (signal) => {
-    child.signalCode = signal;
-    child.emit('close', null, signal);
-    return true;
-  };
-  await stopBackend(child);
-  assert.equal(child.signalCode, 'SIGTERM');
+  child.pid = 1234;
+  child.kill = () => assert.fail('the graceful shutdown should exit without killing the child');
+  let request;
+  await stopBackend({
+    child,
+    baseUrl: 'http://127.0.0.1:50000',
+    shutdownToken: 'test-token',
+  }, {
+    shutdownRequest: async (baseUrl, token) => {
+      request = { baseUrl, token };
+      child.exitCode = 0;
+      child.emit('exit', 0, null);
+      return true;
+    },
+  });
+  assert.deepEqual(request, { baseUrl: 'http://127.0.0.1:50000', token: 'test-token' });
+});
+
+test('backend shutdown kills the full Windows process tree if graceful shutdown fails', async () => {
+  const child = new EventEmitter();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.pid = 1234;
+  let killed;
+  await stopBackend({ child, baseUrl: 'http://127.0.0.1:50000', shutdownToken: 'test-token' }, {
+    platform: 'win32',
+    shutdownRequest: async () => { throw new Error('connection refused'); },
+    run: (command, args) => { killed = { command, args }; child.exitCode = 1; child.emit('exit', 1, null); return { status: 0 }; },
+  });
+  assert.deepEqual(killed, { command: 'taskkill.exe', args: ['/PID', '1234', '/T', '/F'] });
 });

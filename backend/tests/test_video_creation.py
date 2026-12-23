@@ -12,7 +12,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -53,6 +55,39 @@ class VideoCreationAPITests(unittest.TestCase):
         self.assertIn("engine_health", body)
         self.assertTrue(any(v["id"] == "ta-IN-PallaviNeural" for v in body["voices"]))
         self.assertTrue(any(v["id"] == "en-US-AriaNeural" for v in body["voices"]))
+
+    def test_narration_replaces_output_only_after_valid_audio_is_verified(self) -> None:
+        class FakeCommunicate:
+            def __init__(self, text: str, voice: str) -> None:
+                self.voice = voice
+
+            async def save(self, output: str) -> None:
+                Path(output).write_bytes(b"verified-audio")
+
+        target = self.tmp_dir / "narration.mp3"
+        fake_edge_tts = types.SimpleNamespace(Communicate=FakeCommunicate)
+        with mock.patch.dict(sys.modules, {"edge_tts": fake_edge_tts}), mock.patch.object(svc, "_probe_duration", return_value=3.25):
+            duration = svc._generate_narration("தமிழ் narration", "ta-IN-PallaviNeural", target)
+        self.assertEqual(duration, 3.25)
+        self.assertEqual(target.read_bytes(), b"verified-audio")
+        self.assertFalse((self.tmp_dir / "narration.partial.mp3").exists())
+
+    def test_failed_narration_removes_empty_or_stale_audio_and_names_voice(self) -> None:
+        class EmptyCommunicate:
+            def __init__(self, text: str, voice: str) -> None:
+                self.voice = voice
+
+            async def save(self, output: str) -> None:
+                Path(output).write_bytes(b"")
+
+        target = self.tmp_dir / "narration.mp3"
+        target.write_bytes(b"stale previous audio")
+        fake_edge_tts = types.SimpleNamespace(Communicate=EmptyCommunicate)
+        with mock.patch.dict(sys.modules, {"edge_tts": fake_edge_tts}):
+            with self.assertRaisesRegex(RuntimeError, "ta-IN-ValluvarNeural.*internet connection"):
+                svc._generate_narration("தமிழ் narration", "ta-IN-ValluvarNeural", target)
+        self.assertFalse(target.exists())
+        self.assertFalse((self.tmp_dir / "narration.partial.mp3").exists())
 
     def test_draft_script_without_api_key_is_honest_503(self) -> None:
         env = {k: v for k, v in os.environ.items() if k not in {"GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY"}}

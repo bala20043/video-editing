@@ -14,7 +14,11 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
     options = parser.parse_args()
-    uvicorn.run(app, host=options.host, port=options.port, access_log=False, log_level="info")
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=options.host, port=options.port, access_log=False, log_level="info")
+    )
+    app.state.desktop_server = server
+    server.run()
 
 
 if __name__ == "__main__":

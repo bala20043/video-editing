@@ -114,7 +114,7 @@ app.on('before-quit', (event) => {
   if (shutdownStarted || !backend?.child) return;
   event.preventDefault();
   shutdownStarted = true;
-  stopBackend(backend.child).catch((error) => console.error('Could not stop FrameLab backend cleanly:', error)).finally(() => {
+  stopBackend(backend).catch((error) => console.error('Could not stop FrameLab backend cleanly:', error)).finally(() => {
     backend = null;
     app.quit();
   });
