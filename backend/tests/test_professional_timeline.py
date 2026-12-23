@@ -20,6 +20,7 @@ from app.services import multitrack_editor as mt
 
 class ProfessionalTimelineTests(unittest.TestCase):
     def setUp(self) -> None:
+        mt._export_queue.join()
         self.tmp = Path(tempfile.mkdtemp(prefix="framelab-p6-test-"))
         self.orig_root = mt.PROJECTS_ROOT
         mt.PROJECTS_ROOT = self.tmp
@@ -28,6 +29,7 @@ class ProfessionalTimelineTests(unittest.TestCase):
         self.client = TestClient(app)
 
     def tearDown(self) -> None:
+        mt._export_queue.join()
         mt.PROJECTS_ROOT = self.orig_root
         with mt._lock:
             mt._exports.clear()

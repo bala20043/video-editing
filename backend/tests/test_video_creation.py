@@ -82,6 +82,31 @@ class VideoCreationAPITests(unittest.TestCase):
         self.assertEqual(res.json()["provider"], "gemini")
         self.assertIn("GPS uses satellites", res.json()["script"])
 
+    def test_duration_bounds_are_validated(self) -> None:
+        too_short = self.client.post(
+            "/api/video-creation/draft-script",
+            json={"topic": "A topic", "target_duration_sec": 14},
+        )
+        too_long = self.client.post(
+            "/api/video-creation/draft-script",
+            json={"topic": "A topic", "target_duration_sec": 601},
+        )
+        self.assertEqual(too_short.status_code, 422)
+        self.assertEqual(too_long.status_code, 422)
+
+    def test_job_endpoint_passes_selected_duration_to_service(self) -> None:
+        with mock.patch.object(svc, "create_job", return_value={"job_id": "duration-test", "status": "queued"}) as create:
+            response = self.client.post(
+                "/api/video-creation/jobs",
+                data={
+                    "topic": "Long form topic", "script": "Narration for the selected length.",
+                    "language": "en", "voice": "en-US-AriaNeural", "template": "glass",
+                    "target_duration_sec": "300",
+                },
+            )
+        self.assertEqual(response.status_code, 202, response.text)
+        self.assertEqual(create.call_args.kwargs["target_duration_sec"], 300)
+
     def test_invalid_job_id_and_missing_job(self) -> None:
         bad = self.client.get("/api/video-creation/jobs/..%2Fsecret")
         self.assertIn(bad.status_code, (400, 404))
@@ -198,6 +223,7 @@ class VideoCreationAPITests(unittest.TestCase):
                 language="en",
                 voice="en-US-AriaNeural",
                 template="glass",
+                target_duration_sec=60,
                 enqueue=False,
             )
             svc._run_pipeline(job["job_id"])
@@ -208,6 +234,8 @@ class VideoCreationAPITests(unittest.TestCase):
         self.assertEqual(data["status"], "completed")
         self.assertEqual(data["progress"], 100)
         self.assertEqual(data["output"]["width"], 1920)
+        self.assertEqual(data["output"]["requested_duration_sec"], 60)
+        self.assertAlmostEqual(data["output"]["duration_difference_sec"], -55.2)
 
         prev = self.client.get(f"/api/video-creation/jobs/{job['job_id']}/preview")
         self.assertEqual(prev.status_code, 200)

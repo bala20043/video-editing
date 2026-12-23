@@ -60,12 +60,16 @@ def get_options() -> dict[str, Any]:
     }
 
 
-def _detect_black_intervals(path: Path, min_dur: float = 0.25) -> list[tuple[float, float]]:
+def _detect_black_intervals(
+    path: Path, min_dur: float = 0.25, source_start: float = 0.0, duration: float | None = None
+) -> list[tuple[float, float]]:
     """Detect dark/black segments using FFmpeg blackdetect filter."""
     proc = subprocess.run(
         [
             "ffmpeg", "-v", "info",
+            *( ["-ss", f"{source_start:.3f}"] if source_start > 0 else [] ),
             "-i", str(path),
+            *( ["-t", f"{duration:.3f}"] if duration is not None else [] ),
             "-vf", f"blackdetect=d={min_dur:.2f}:pix_th=0.10",
             "-an", "-f", "null", "-",
         ],
@@ -77,18 +81,23 @@ def _detect_black_intervals(path: Path, min_dur: float = 0.25) -> list[tuple[flo
     for line in (proc.stderr or "").splitlines():
         m = pat.search(line)
         if m:
-            intervals.append((round(float(m.group(1)), 2), round(float(m.group(2)), 2)))
+            intervals.append((round(float(m.group(1)) + source_start, 2), round(float(m.group(2)) + source_start, 2)))
     return intervals
 
 
-def _detect_silence_intervals(path: Path, has_audio: bool, noise_db: str = "-32dB", min_dur: float = 0.45) -> list[tuple[float, float]]:
+def _detect_silence_intervals(
+    path: Path, has_audio: bool, noise_db: str = "-32dB", min_dur: float = 0.45,
+    source_start: float = 0.0, duration: float | None = None,
+) -> list[tuple[float, float]]:
     """Detect silent audio segments using FFmpeg silencedetect filter."""
     if not has_audio:
         return []
     proc = subprocess.run(
         [
             "ffmpeg", "-v", "info",
+            *( ["-ss", f"{source_start:.3f}"] if source_start > 0 else [] ),
             "-i", str(path),
+            *( ["-t", f"{duration:.3f}"] if duration is not None else [] ),
             "-vn",
             "-af", f"silencedetect=noise={noise_db}:d={min_dur:.2f}",
             "-f", "null", "-",
@@ -104,7 +113,7 @@ def _detect_silence_intervals(path: Path, has_audio: bool, noise_db: str = "-32d
             cur_start = float(ms.group(1))
         me = re.search(r"silence_end:\s*([\d.]+)", line)
         if me and cur_start is not None:
-            out.append((round(cur_start, 2), round(float(me.group(1)), 2)))
+            out.append((round(cur_start + source_start, 2), round(float(me.group(1)) + source_start, 2)))
             cur_start = None
     return out
 
@@ -213,6 +222,7 @@ def _analyse_and_rank_clips(
     project: dict[str, Any],
     video_assets: list[dict[str, Any]],
     shot_dur: float,
+    source_range: tuple[float, float] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Analyse each raw video for scenes, black frames, silence, and motion/detail quality."""
     assets_dir = mt._safe_project_dir(project["project_id"]) / "assets"
@@ -221,11 +231,16 @@ def _analyse_and_rank_clips(
 
     for asset in video_assets:
         src = (assets_dir / asset["filename"]).resolve()
-        dur = max(0.5, float(asset["duration"]))
-        cuts = se._detect_scene_cuts(src)
-        blacks = _detect_black_intervals(src)
-        silences = _detect_silence_intervals(src, bool(asset.get("has_audio")))
-        windows = se._score_video_windows(src, dur, min(dur, shot_dur))
+        full_dur = max(0.5, float(asset["duration"]))
+        analysis_start = source_range[0] if source_range else 0.0
+        analysis_end = min(source_range[1], full_dur) if source_range else full_dur
+        dur = max(0.5, analysis_end - analysis_start)
+        cuts = se._detect_scene_cuts(src, source_start=analysis_start, duration=dur)
+        blacks = _detect_black_intervals(src, source_start=analysis_start, duration=dur)
+        silences = _detect_silence_intervals(
+            src, bool(asset.get("has_audio")), source_start=analysis_start, duration=dur
+        )
+        windows = se._score_video_windows(src, dur, min(dur, shot_dur), source_start=analysis_start)
 
         scored_windows: list[dict[str, Any]] = []
         for w in windows:
@@ -275,6 +290,8 @@ def _analyse_and_rank_clips(
             "asset_id": asset["id"],
             "original_name": asset["original_name"],
             "duration": dur,
+            "source_start": analysis_start,
+            "source_end": analysis_end,
             "scene_cuts": len(cuts),
             "black_intervals": blacks,
             "silence_intervals": silences,
@@ -292,7 +309,10 @@ def _analyse_and_rank_clips(
 def create_auto_edit(
     *,
     instruction: str,
-    target_duration: float,
+    edit_mode: str = "full",
+    target_duration: float | None = None,
+    source_start: float | None = None,
+    source_end: float | None = None,
     aspect_ratio: str,
     resolution: str,
     include_title: bool,
@@ -306,9 +326,23 @@ def create_auto_edit(
         raise ValueError(f"Unsupported aspect ratio: {aspect_ratio}")
     if resolution not in mt.RES_SCALE:
         raise ValueError(f"Unsupported resolution: {resolution}")
-    target_duration = max(3.0, min(180.0, float(target_duration)))
+    if edit_mode not in {"full", "duration", "range"}:
+        raise ValueError("Editing mode must be full, duration, or range.")
+    if edit_mode == "duration":
+        if target_duration is None or not 3 <= float(target_duration) <= 600:
+            raise ValueError("Selected-duration mode requires a target between 3 and 600 seconds.")
+        target_duration = float(target_duration)
+    elif edit_mode == "range":
+        if (
+            source_start is None or source_end is None
+            or not 0 <= float(source_start) < float(source_end)
+            or float(source_end) - float(source_start) < 0.5
+        ):
+            raise ValueError("Source-range mode requires a valid range of at least 0.5 seconds.")
+    else:
+        target_duration = None
 
-    plan_cfg = _parse_instruction(instruction, target_duration)
+    plan_cfg = _parse_instruction(instruction, target_duration or 60.0)
     project = mt.create_project(
         name=f"AI Edit: {plan_cfg['title']}",
         aspect_ratio=aspect_ratio,
@@ -336,11 +370,44 @@ def create_auto_edit(
             shutil.move(str(m_path), str(dest))
             music_asset = mt.register_asset(pid, dest, m_name, dest.stat().st_size)
 
-        # Analyse footage sequentially
-        analysis_report, ranked = _analyse_and_rank_clips(project, video_assets, plan_cfg["shot_duration"])
+        if edit_mode == "range":
+            for asset in video_assets:
+                if float(source_end) > float(asset["duration"]):
+                    raise ValueError(
+                        f"Source range end ({source_end:g}s) exceeds '{asset['original_name']}' duration ({asset['duration']:g}s)."
+                    )
+
+        # Analyse footage sequentially; range mode seeks and scans only the selected span.
+        analysis_range = (float(source_start), float(source_end)) if edit_mode == "range" else None
+        analysis_report, ranked = _analyse_and_rank_clips(
+            project, video_assets, plan_cfg["shot_duration"], source_range=analysis_range
+        )
+
+        # Full and range modes preserve all usable source material. Only sustained
+        # black intervals (>= 1s) are removed; silence is analysed but retained.
+        if edit_mode in {"full", "range"}:
+            selected = []
+            for asset, report in zip(video_assets, analysis_report):
+                lo = float(source_start) if edit_mode == "range" else 0.0
+                hi = float(source_end) if edit_mode == "range" else float(asset["duration"])
+                cursor_src = lo
+                excluded = [(a, b) for a, b in report["black_intervals"] if b - a >= 1.0 and b > lo and a < hi]
+                for black_start, black_end in excluded + [(hi, hi)]:
+                    clean_end = min(hi, black_start)
+                    if clean_end - cursor_src >= 0.4:
+                        selected.append({
+                            "asset_id": asset["id"], "original_name": asset["original_name"],
+                            "start": round(cursor_src, 2), "end": round(clean_end, 2),
+                            "duration": round(clean_end - cursor_src, 2), "score": 1.0,
+                            "has_speech_like_audio": bool(asset.get("has_audio")),
+                            "reason": "Source segment retained; sustained black frames removed" if excluded else "Full source segment retained",
+                        })
+                    cursor_src = max(cursor_src, min(hi, black_end))
+        else:
+            selected = []
 
         # Fallback if every window was filtered as black (never leave an empty edit)
-        if not ranked:
+        if edit_mode == "duration" and not ranked:
             first_v = video_assets[0]
             ranked = [{
                 "asset_id": first_v["id"],
@@ -354,25 +421,25 @@ def create_auto_edit(
             }]
 
         # Greedily fill target_duration using top-ranked non-overlapping windows
-        selected: list[dict[str, Any]] = []
-        accum = 0.0
-        for cand in ranked:
-            if accum >= target_duration - 0.3:
-                break
-            overlaps = any(
-                s["asset_id"] == cand["asset_id"]
-                and not (cand["end"] <= s["start"] + 0.15 or cand["start"] >= s["end"] - 0.15)
-                for s in selected
-            )
-            if overlaps:
-                continue
-            remaining = target_duration - accum
-            seg_len = round(min(cand["duration"], max(0.8, remaining)), 2)
-            picked = dict(cand)
-            picked["end"] = round(picked["start"] + seg_len, 2)
-            picked["duration"] = seg_len
-            selected.append(picked)
-            accum += seg_len
+        if edit_mode == "duration":
+            accum = 0.0
+            for cand in ranked:
+                if accum >= target_duration - 0.3:
+                    break
+                overlaps = any(
+                    s["asset_id"] == cand["asset_id"]
+                    and not (cand["end"] <= s["start"] + 0.15 or cand["start"] >= s["end"] - 0.15)
+                    for s in selected
+                )
+                if overlaps:
+                    continue
+                remaining = target_duration - accum
+                seg_len = round(min(cand["duration"], max(0.8, remaining)), 2)
+                picked = dict(cand)
+                picked["end"] = round(picked["start"] + seg_len, 2)
+                picked["duration"] = seg_len
+                selected.append(picked)
+                accum += seg_len
 
         # Arrange clips into genuine Phase 3 Multi-Track clips
         clips: list[dict[str, Any]] = []
@@ -442,14 +509,20 @@ def create_auto_edit(
         )
 
         # Persist editable multi-track project & queue real FFmpeg export
-        mt.update_project(pid, {"clips": clips})
+        # Preserve the pre-apply empty timeline so the generated edit can be
+        # undone/redone from the Auto Edit preview as well as Multi-Track Studio.
+        mt.update_project(pid, {"clips": clips, "undo_stack": [[]]})
         export_state = mt.queue_project_export(pid)
 
         meta = {
             "project_id": pid,
             "instruction": instruction,
             "planner": plan_cfg,
+            "edit_mode": edit_mode,
             "target_duration": target_duration,
+            "requested_duration": target_duration,
+            "source_range": {"start": source_start, "end": source_end} if edit_mode == "range" else None,
+            "original_duration": round(sum(float(a["duration"]) for a in video_assets), 2),
             "actual_duration": total_timeline_dur,
             "selected_clips": selected,
             "analysis": analysis_report,

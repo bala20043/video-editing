@@ -17,6 +17,7 @@ from app.services import multitrack_editor as mt
 
 class EditingAssistantAPITests(unittest.TestCase):
     def setUp(self) -> None:
+        mt._export_queue.join()
         self.tmp = Path(tempfile.mkdtemp(prefix="framelab-ast-test-"))
         self.orig_root = mt.PROJECTS_ROOT
         mt.PROJECTS_ROOT = self.tmp
@@ -53,6 +54,7 @@ class EditingAssistantAPITests(unittest.TestCase):
         })
 
     def tearDown(self) -> None:
+        mt._export_queue.join()
         mt.PROJECTS_ROOT = self.orig_root
         with mt._lock:
             mt._exports.clear()

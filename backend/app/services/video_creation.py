@@ -258,7 +258,9 @@ def draft_script_from_topic(topic: str, language: str = "en", target_duration_se
         raise ValueError("Video topic is required.")
     if language not in {"en", "ta"}:
         raise ValueError("Unsupported language. Use 'en' or 'ta'.")
-    target_duration_sec = max(10, min(180, int(target_duration_sec)))
+    if not 15 <= int(target_duration_sec) <= 600:
+        raise ValueError("Target duration must be between 15 and 600 seconds.")
+    target_duration_sec = int(target_duration_sec)
     word_target = max(20, int(round(target_duration_sec * 2.2)))
 
     provider = detect_ai_provider()
@@ -269,6 +271,7 @@ def draft_script_from_topic(topic: str, language: str = "en", target_duration_se
         )
 
     lang_name = "Tamil (in Tamil script, natural spoken educational tone)" if language == "ta" else "English"
+    max_output_tokens = max(900, min(8192, int(round(word_target * 2.2))))
     system_prompt = (
         "You are an educational video scriptwriter. Return ONLY the plain spoken narration script "
         "with no markdown, no headings, no stage directions, and no speaker labels."
@@ -285,7 +288,7 @@ def draft_script_from_topic(topic: str, language: str = "en", target_duration_se
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         payload = {
             "contents": [{"parts": [{"text": f"{system_prompt}\n\n{user_prompt}"}]}],
-            "generationConfig": {"temperature": 0.6, "maxOutputTokens": 900},
+            "generationConfig": {"temperature": 0.6, "maxOutputTokens": max_output_tokens},
         }
         with httpx.Client(timeout=45.0) as client:
             resp = client.post(url, params={"key": api_key}, json=payload)
@@ -306,7 +309,7 @@ def draft_script_from_topic(topic: str, language: str = "en", target_duration_se
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.6,
-            "max_tokens": 900,
+            "max_tokens": max_output_tokens,
         }
         headers = {"Authorization": f"Bearer {api_key}"}
         with httpx.Client(timeout=45.0) as client:
@@ -1070,11 +1073,20 @@ def _run_pipeline(job_id: str) -> None:
             "width": v_stream.get("width", layout["width"]),
             "height": v_stream.get("height", layout["height"]),
             "codec": v_stream.get("codec_name", "h264"),
+            "requested_duration_sec": int(params.get("target_duration_sec", 30)),
+            "duration_difference_sec": round(
+                float(meta.get("format", {}).get("duration", total_dur)) - int(params.get("target_duration_sec", 30)), 2
+            ),
             "visual_media_count": len(visual_media),
             "preview_url": f"/api/video-creation/jobs/{job_id}/preview",
             "download_url": f"/api/video-creation/jobs/{job_id}/download",
         }
-        _append_log(job_id, f"Completed: {output_info['width']}x{output_info['height']}, {output_info['duration']}s")
+        delta = output_info["duration_difference_sec"]
+        _append_log(
+            job_id,
+            f"Completed: requested {output_info['requested_duration_sec']}s, rendered {output_info['duration']}s "
+            f"(difference {delta:+.2f}s); narration was not time-stretched.",
+        )
         _update_job(job_id, status="completed", queue_position=None, progress=100, stage="Completed", output=output_info, error=None)
     except Exception as exc:
         _append_log(job_id, f"Error: {exc}")
@@ -1091,6 +1103,7 @@ def create_job(
     template: str,
     include_music: bool = True,
     include_text_overlays: bool = True,
+    target_duration_sec: int = 30,
     media_files: list[dict[str, str]] | None = None,
     job_id: str | None = None,
     enqueue: bool = True,
@@ -1101,8 +1114,10 @@ def create_job(
         raise ValueError("Video topic is required.")
     if not script:
         raise ValueError("Narration script is required.")
-    if len(script) > 4000:
-        raise ValueError("Script must be 4000 characters or fewer.")
+    if len(script) > 20000:
+        raise ValueError("Script must be 20000 characters or fewer.")
+    if not isinstance(target_duration_sec, int) or isinstance(target_duration_sec, bool) or not 15 <= target_duration_sec <= 600:
+        raise ValueError("Target duration must be between 15 and 600 seconds.")
     if aspect_ratio not in ASPECT_RATIOS:
         raise ValueError(f"Unsupported aspect ratio: {aspect_ratio}")
     if voice not in VOICE_BY_ID:
@@ -1141,6 +1156,7 @@ def create_job(
             "template": template,
             "include_music": bool(include_music),
             "include_text_overlays": bool(include_text_overlays),
+            "target_duration_sec": target_duration_sec,
             "media_files": media_files or [],
         },
         "output": None,

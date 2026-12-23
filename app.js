@@ -539,7 +539,10 @@
             btn.disabled = false;
             showToast('Export failed', job.error || 'See server logs.', 'error');
           }
-        } catch {}
+        } catch (err) {
+          if (statusEl) statusEl.textContent = 'Connection interrupted; retrying export status…';
+          console.warn('Could not poll style export status:', err.message);
+        }
       }, 1500);
     } catch (err) {
       btn.disabled = false;
@@ -743,7 +746,8 @@
     if (job.status === 'completed' && job.output) {
       if (outMeta) {
         const mb = (job.output.size_bytes / (1024 * 1024)).toFixed(2);
-        outMeta.textContent = `${job.output.width}×${job.output.height} · ${job.output.duration}s · ${mb} MB`;
+        const delta = Number(job.output.duration_difference_sec || 0);
+        outMeta.textContent = `${job.output.width}×${job.output.height} · requested ${job.output.requested_duration_sec}s · rendered ${job.output.duration}s (${delta >= 0 ? '+' : ''}${delta}s) · ${mb} MB`;
       }
       if (previewVideo && previewEmpty) {
         const pUrl = vcApiUrl(job.output.preview_url);
@@ -852,6 +856,34 @@
     }
   }
 
+  function vcRequestedDuration() {
+    const select = $('#vcDuration');
+    const value = select?.value === 'custom' ? Number($('#vcCustomDuration')?.value) : Number(select?.value || 30);
+    if (!Number.isInteger(value) || value < 15 || value > 600) throw new Error('Choose a duration from 15 to 600 seconds.');
+    return value;
+  }
+  function vcUpdateDurationWarning() {
+    const box = $('#vcDurationWarning');
+    if (!box) return;
+    try {
+      const requested = vcRequestedDuration();
+      const words = ($('#vcScript')?.value || '').trim().split(/\s+/).filter(Boolean).length;
+      const estimate = words / 2.3;
+      if (words && Math.abs(estimate - requested) > Math.max(8, requested * 0.2)) {
+        box.textContent = `The script is estimated at about ${Math.round(estimate)} seconds for a ${requested}-second request. The video follows the narration length; it will not be stretched.`;
+        box.hidden = false;
+      } else box.hidden = true;
+    } catch (err) {
+      box.textContent = err.message;
+      box.hidden = false;
+    }
+  }
+  $('#vcDuration')?.addEventListener('change', () => {
+    const custom = $('#vcCustomDuration');
+    if (custom) custom.hidden = $('#vcDuration').value !== 'custom';
+    vcUpdateDurationWarning();
+  });
+  $('#vcCustomDuration')?.addEventListener('input', vcUpdateDurationWarning);
   $('#vcLanguage')?.addEventListener('change', vcRenderVoices);
   $('#vcScript')?.addEventListener('input', event => {
     const text = event.target.value.trim();
@@ -859,6 +891,7 @@
     const est = Math.round(words / 2.3);
     const meta = $('#vcScriptMeta');
     if (meta) meta.textContent = `${words} word${words === 1 ? '' : 's'} · ~${est}s`;
+    vcUpdateDurationWarning();
   });
   $('#vcMediaBrowse')?.addEventListener('click', () => $('#vcMediaInput')?.click());
   $('#vcMediaInput')?.addEventListener('change', event => {
@@ -883,7 +916,7 @@
         body: JSON.stringify({
           topic,
           language: $('#vcLanguage')?.value || 'en',
-          target_duration_sec: 30,
+          target_duration_sec: vcRequestedDuration(),
         }),
       });
       const data = await res.json();
@@ -914,6 +947,10 @@
     if (!topic) return showToast('Enter a video topic', 'Add a short title for your video.', 'error');
     if (!script) return showToast('Enter a narration script', 'Write the text that will be narrated.', 'error');
 
+    let requestedDuration;
+    try { requestedDuration = vcRequestedDuration(); }
+    catch (err) { return showToast('Invalid duration', err.message, 'error'); }
+
     const fd = new FormData();
     fd.append('topic', topic);
     fd.append('script', script);
@@ -923,6 +960,7 @@
     fd.append('template', $('#vcTemplate')?.value || 'glass');
     fd.append('include_music', String(Boolean($('#vcMusic')?.checked)));
     fd.append('include_text_overlays', String(Boolean($('#vcTextOverlays')?.checked)));
+    fd.append('target_duration_sec', String(requestedDuration));
     vcMediaFiles.forEach(file => fd.append('media', file));
 
     const genBtn = $('#vcGenerateBtn');

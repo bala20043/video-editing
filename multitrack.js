@@ -98,7 +98,9 @@
         if (project && p.project_id === project.project_id) o.selected = true;
         sel.append(o);
       });
-    } catch {}
+    } catch (err) {
+      console.warn('Could not refresh saved projects:', err.message);
+    }
   }
 
   async function createNewProject() {
@@ -512,7 +514,9 @@
         const srcUrl = apiUrl(a.url);
         if (vid.dataset.src !== srcUrl) { vid.src = srcUrl; vid.dataset.src = srcUrl; }
         const targetT = Math.max(0, (activeBase.source_start || 0) + (playhead - activeBase.timeline_start));
-        if (Math.abs(vid.currentTime - targetT) > 0.25) { try { vid.currentTime = targetT; } catch {} }
+        if (Math.abs(vid.currentTime - targetT) > 0.25) {
+          try { vid.currentTime = targetT; } catch (err) { console.debug('Could not seek timeline video:', err.message); }
+        }
         vid.hidden = false;
       } else if (a?.kind === 'image') {
         vid.hidden = true; empty.hidden = true;
@@ -563,7 +567,9 @@
           if (aud.dataset.src !== au) { aud.src = au; aud.dataset.src = au; }
           aud.volume = Math.max(0, Math.min(1, Number(activeA.volume ?? 1)));
           const at = Math.max(0, (activeA.source_start || 0) + (playhead - activeA.timeline_start));
-          if (Math.abs(aud.currentTime - at) > 0.35) { try { aud.currentTime = at; } catch {} }
+          if (Math.abs(aud.currentTime - at) > 0.35) {
+            try { aud.currentTime = at; } catch (err) { console.debug('Could not seek timeline audio:', err.message); }
+          }
           if (aud.paused) aud.play().catch(() => {});
         }
       } else if (!aud.paused) {

@@ -149,11 +149,17 @@ def probe_video(path: Path) -> dict[str, Any]:
     }
 
 
-def _detect_scene_cuts(path: Path, threshold: float = 0.28) -> list[float]:
+def _detect_scene_cuts(path: Path, threshold: float = 0.28, source_start: float = 0.0, duration: float | None = None) -> list[float]:
     """Detect real shot boundaries using FFmpeg scene-change filter."""
-    cmd = [
-        "ffmpeg", "-v", "info",
+    cmd = ["ffmpeg", "-v", "info"]
+    if source_start > 0:
+        cmd += ["-ss", f"{source_start:.3f}"]
+    cmd += [
         "-i", str(path),
+    ]
+    if duration is not None:
+        cmd += ["-t", f"{duration:.3f}"]
+    cmd += [
         "-vf", f"select='gt(scene,{threshold})',showinfo",
         "-an", "-f", "null", "-",
     ]
@@ -165,7 +171,7 @@ def _detect_scene_cuts(path: Path, threshold: float = 0.28) -> list[float]:
             continue
         m = pts_pat.search(line)
         if m:
-            t = round(float(m.group(1)), 3)
+            t = round(float(m.group(1)) + source_start, 3)
             if not cuts or t - cuts[-1] >= 0.25:
                 cuts.append(t)
     return cuts
@@ -620,13 +626,25 @@ def _append_edit_log(edit_id: str, line: str) -> None:
         _save_edit_job(job)
 
 
-def _score_video_windows(path: Path, duration: float, window_dur: float) -> list[dict[str, Any]]:
+def _score_video_windows(path: Path, duration: float, window_dur: float, source_start: float = 0.0) -> list[dict[str, Any]]:
     """Score candidate time windows by motion energy, visual detail, and exposure.
 
     Uses lightweight FFmpeg grayscale sampling + NumPy so flat/black/frozen intros
     are ranked below active, well-exposed footage.
     """
     duration = max(0.5, duration)
+    # Keep the low-resolution frame sample bounded for long recordings. Each
+    # chunk is scored independently and candidate timestamps remain source based.
+    if duration > 60.0:
+        all_candidates: list[dict[str, Any]] = []
+        offset = 0.0
+        while offset < duration:
+            chunk_duration = min(60.0, duration - offset)
+            all_candidates.extend(
+                _score_video_windows(path, chunk_duration, window_dur, source_start + offset)
+            )
+            offset += chunk_duration
+        return all_candidates
     window_dur = max(0.8, min(duration, window_dur))
     step = max(0.5, window_dur * 0.75)
 
@@ -634,9 +652,9 @@ def _score_video_windows(path: Path, duration: float, window_dur: float) -> list
         proc = subprocess.run(
             [
                 "ffmpeg", "-y", "-v", "error",
-                "-i", str(path),
+                *( ["-ss", f"{source_start:.3f}"] if source_start > 0 else [] ),
+                "-i", str(path), "-t", f"{duration:.3f}",
                 "-vf", "fps=2,scale=96:-2",
-                "-frames:v", "120",
                 str(tmp / "s_%03d.png"),
             ],
             capture_output=True,
@@ -645,8 +663,8 @@ def _score_video_windows(path: Path, duration: float, window_dur: float) -> list
         frames = sorted(tmp.glob("s_*.png"))
         if proc.returncode != 0 or len(frames) < 2:
             return [{
-                "start": 0.0,
-                "end": round(window_dur, 2),
+                "start": round(source_start, 2),
+                "end": round(source_start + window_dur, 2),
                 "score": 0.5,
                 "motion": 0.0,
                 "detail": 0.0,
@@ -661,7 +679,7 @@ def _score_video_windows(path: Path, duration: float, window_dur: float) -> list
         fps_actual = len(grays) / duration
         candidates: list[dict[str, Any]] = []
         start = 0.0
-        while start + 0.4 < duration and len(candidates) < 24:
+        while start + 0.4 < duration:
             end = min(duration, start + window_dur)
             i0 = max(0, min(len(grays) - 1, int(start * fps_actual)))
             i1 = max(i0 + 1, min(len(grays), int(np.ceil(end * fps_actual))))
@@ -700,8 +718,8 @@ def _score_video_windows(path: Path, duration: float, window_dur: float) -> list
                 reason = "Balanced exposure"
 
             candidates.append({
-                "start": round(start, 2),
-                "end": round(end, 2),
+                "start": round(start + source_start, 2),
+                "end": round(end + source_start, 2),
                 "score": score,
                 "motion": round(motion, 4),
                 "detail": round(detail, 4),
@@ -712,8 +730,8 @@ def _score_video_windows(path: Path, duration: float, window_dur: float) -> list
             start += step
 
         return candidates or [{
-            "start": 0.0,
-            "end": round(window_dur, 2),
+            "start": round(source_start, 2),
+            "end": round(source_start + window_dur, 2),
             "score": 0.5,
             "motion": 0.0,
             "detail": 0.0,

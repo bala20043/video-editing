@@ -19,7 +19,7 @@ UPLOAD_CHUNK_BYTES = 1024 * 1024  # 1 MB streaming chunks
 class DraftScriptRequest(BaseModel):
     topic: str = Field(..., min_length=1, max_length=200)
     language: str = Field("en")
-    target_duration_sec: int = Field(30, ge=10, le=180)
+    target_duration_sec: int = Field(30, ge=15, le=600)
 
 
 @router.get("/options")
@@ -57,6 +57,7 @@ async def create_video_creation_job(
     template: str = Form("glass"),
     include_music: bool = Form(True),
     include_text_overlays: bool = Form(True),
+    target_duration_sec: int = Form(30, ge=15, le=600),
     media: list[UploadFile] = File(default=[]),
 ):
     non_empty_media = [m for m in media if m.filename]
@@ -121,6 +122,7 @@ async def create_video_creation_job(
             template=template,
             include_music=include_music,
             include_text_overlays=include_text_overlays,
+            target_duration_sec=target_duration_sec,
             media_files=saved_media,
             job_id=job_id,
         )

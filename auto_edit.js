@@ -15,10 +15,25 @@
   const apiUrl = (p) => `${API}${p}`;
 
   let aeVideos = [];
+  let aeVideoDurations = new Map();
   let aeMusic = null;
   let aeProjectId = null;
   let aePollTimer = null;
   let optionsLoaded = false;
+
+  function aeFormatSeconds(value) {
+    if (!Number.isFinite(value)) return 'unknown';
+    const m = Math.floor(value / 60);
+    return `${m}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
+  }
+  function aeUpdateModeControls() {
+    const mode = $('#aeMode')?.value || 'full';
+    $('#aeTargetWrap').hidden = mode !== 'duration';
+    $('#aeRangeStartWrap').hidden = mode !== 'range';
+    $('#aeRangeEndWrap').hidden = mode !== 'range';
+  }
+  $('#aeMode')?.addEventListener('change', aeUpdateModeControls);
+  aeUpdateModeControls();
 
   function toast(msg, detail = '', err = false) {
     const reg = $('#toastRegion');
@@ -122,6 +137,12 @@
       row.textContent = `${a.original_name}: ${a.scene_cuts} cuts · ${a.black_intervals.length} black · ${a.silence_intervals.length} silent · dropped ${a.dropped_black_windows} dark window(s)`;
       host.append(row);
     });
+    const summary = document.createElement('div');
+    summary.className = 'ae-report-row';
+    const range = data.source_range ? ` · source ${data.source_range.start}–${data.source_range.end}s` : '';
+    const target = data.requested_duration ? ` · requested ${data.requested_duration}s` : '';
+    summary.textContent = `${data.edit_mode || 'duration'} mode · source ${data.original_duration}s · final timeline ${data.actual_duration}s${target}${range}`;
+    host.insertBefore(summary, host.children[1] || null);
     (data.selected_clips || []).forEach((s, i) => {
       const row = document.createElement('div');
       row.className = 'ae-report-row';
@@ -153,7 +174,8 @@
           aePollTimer = null;
           $('#aeGenerateBtn').disabled = false;
           const v = $('#aePreviewVideo');
-          v.src = apiUrl(exp.output.preview_url);
+          v.src = `${apiUrl(exp.output.preview_url)}?updated=${Date.now()}`;
+          v.load();
           v.hidden = false;
           $('#aePreviewEmpty').hidden = true;
           const dl = $('#aeDownloadBtn');
@@ -171,7 +193,10 @@
           $('#aeErrorBox').hidden = false;
           toast('Auto-edit failed', exp.error || '', true);
         }
-      } catch {}
+      } catch (err) {
+        $('#aeStageText').textContent = 'Connection interrupted; retrying export status…';
+        console.warn('Could not poll Auto Edit export status:', err.message);
+      }
     }, 1500);
   }
 
@@ -195,10 +220,25 @@
   });
 
   $('#aeVideoBrowse')?.addEventListener('click', () => $('#aeVideoInput')?.click());
-  $('#aeVideoInput')?.addEventListener('change', (e) => {
-    aeVideos.push(...(e.target.files || []));
+  $('#aeVideoInput')?.addEventListener('change', async (e) => {
+    const incoming = [...(e.target.files || [])];
+    aeVideos.push(...incoming);
     e.target.value = '';
     renderChips();
+    await Promise.all(incoming.map(file => new Promise(resolve => {
+      const video = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      video.preload = 'metadata';
+      video.onloadedmetadata = () => { aeVideoDurations.set(file, video.duration); URL.revokeObjectURL(url); resolve(); };
+      video.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+      video.src = url;
+    })));
+    const durations = aeVideos.map(f => aeVideoDurations.get(f)).filter(Number.isFinite);
+    const info = $('#aeSourceInfo');
+    if (info) info.textContent = durations.length
+      ? `Source duration: ${aeVideos.map(f => `${f.name}: ${aeFormatSeconds(aeVideoDurations.get(f))}`).join(' · ')}. Range mode must fit every uploaded source.`
+      : 'Could not read source duration. Choose a supported video file.';
+    if (durations.length) $('#aeRangeEnd').value = String(Math.floor(Math.min(30, ...durations) * 10) / 10);
   });
   $('#aeMusicBrowse')?.addEventListener('click', () => $('#aeMusicInput')?.click());
   $('#aeMusicInput')?.addEventListener('change', (e) => {
@@ -216,6 +256,54 @@
     }
   });
 
+  function renderHistoryControls(project) {
+    $('#aeUndoBtn').disabled = !(project.undo_stack || []).length;
+    $('#aeRedoBtn').disabled = !(project.redo_stack || []).length;
+  }
+  async function applyHistory(action) {
+    if (!aeProjectId) return;
+    const undo = $('#aeUndoBtn'), redo = $('#aeRedoBtn');
+    undo.disabled = redo.disabled = true;
+    try {
+      const res = await fetch(apiUrl(`/api/projects/${aeProjectId}/history/${action}`), { method: 'POST' });
+      const project = await res.json();
+      if (!res.ok) throw new Error(project.detail || `${action} failed.`);
+      renderHistoryControls(project);
+      if (!project.clips?.length) {
+        const video = $('#aePreviewVideo');
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+        video.hidden = true;
+        $('#aePreviewEmpty').hidden = false;
+        $('#aeOpenStudioBtn').disabled = true;
+        $('#aeDownloadBtn').classList.add('disabled');
+        $('#aeDownloadBtn').setAttribute('aria-disabled', 'true');
+        $('#aeStatusPill').textContent = 'UNDONE';
+        $('#aeStageText').textContent = 'Edit undone. Redo to restore the generated timeline.';
+        return;
+      }
+      const exportRes = await fetch(apiUrl(`/api/projects/${aeProjectId}/export`), { method: 'POST' });
+      if (!exportRes.ok) {
+        const error = await exportRes.json();
+        throw new Error(error.detail || 'Could not refresh the preview export.');
+      }
+      $('#aeOpenStudioBtn').disabled = true;
+      $('#aeDownloadBtn').classList.add('disabled');
+      $('#aeDownloadBtn').setAttribute('aria-disabled', 'true');
+      $('#aeStatusPill').textContent = 'RENDERING';
+      $('#aeStageText').textContent = `Re-rendering after ${action}…`;
+      pollExport(aeProjectId);
+    } catch (err) {
+      $('#aeErrorBox').textContent = err.message;
+      $('#aeErrorBox').hidden = false;
+      renderHistoryControls({ undo_stack: [], redo_stack: [] });
+      toast(`${action} failed`, err.message, true);
+    }
+  }
+  $('#aeUndoBtn')?.addEventListener('click', () => applyHistory('undo'));
+  $('#aeRedoBtn')?.addEventListener('click', () => applyHistory('redo'));
+
   $('#aeGenerateBtn')?.addEventListener('click', async () => {
     if (!aeVideos.length) return toast('Upload raw footage first', 'Add at least one video file.', true);
     const btn = $('#aeGenerateBtn');
@@ -224,13 +312,32 @@
     $('#aeDownloadBtn').classList.add('disabled');
     $('#aeOpenStudioBtn').disabled = true;
     $('#aeStatusPill').textContent = 'ANALYSING';
-    $('#aeStageText').textContent = 'Analysing scenes, black frames, and silence…';
-    $('#aeProgressPct').textContent = '10%';
-    $('#aeProgressFill').style.width = '10%';
+    $('#aeStageText').textContent = 'Uploading footage and analyzing scenes, black frames, and silence…';
+    $('#aeProgressPct').textContent = '0%';
+    $('#aeProgressFill').style.width = '0%';
 
     const fd = new FormData();
     fd.append('instruction', $('#aeInstruction').value.trim() || 'Create an engaging highlight reel');
-    fd.append('target_duration', $('#aeTargetDur').value || '8');
+    const editMode = $('#aeMode').value;
+    fd.append('edit_mode', editMode);
+    if (editMode === 'duration') {
+      const target = Number($('#aeTargetDur').value);
+      if (!Number.isFinite(target) || target < 3 || target > 600) {
+        btn.disabled = false;
+        return toast('Invalid target duration', 'Choose a duration from 3 to 600 seconds.', true);
+      }
+      fd.append('target_duration', String(target));
+    }
+    if (editMode === 'range') {
+      const start = Number($('#aeRangeStart').value), end = Number($('#aeRangeEnd').value);
+      const sourceDurations = aeVideos.map(f => aeVideoDurations.get(f));
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < 0.5 || sourceDurations.some(d => !Number.isFinite(d) || end > d)) {
+        btn.disabled = false;
+        return toast('Invalid source range', 'Enter a valid range within every uploaded video.', true);
+      }
+      fd.append('source_start', String(start));
+      fd.append('source_end', String(end));
+    }
     fd.append('aspect_ratio', $('#aeAspect').value || '16:9');
     fd.append('resolution', $('#aeRes').value || '720p');
     fd.append('include_title', String(Boolean($('#aeIncludeTitle').checked)));
@@ -245,8 +352,10 @@
       $('#aeProjectId').textContent = `Project: ${aeProjectId}`;
       $('#aePlannerMode').textContent = data.planner?.mode || '';
       renderReport(data);
+      const projectRes = await fetch(apiUrl(`/api/projects/${aeProjectId}`));
+      if (projectRes.ok) renderHistoryControls(await projectRes.json());
       pollExport(aeProjectId);
-      toast('Auto edit project created', 'Exporting MP4 — you can open it in Multi-Track Studio when ready.');
+      toast('Auto edit project created', 'Review the analysis and preview, then apply it in Multi-Track Studio.');
     } catch (err) {
       btn.disabled = false;
       $('#aeStatusPill').textContent = 'ERROR';

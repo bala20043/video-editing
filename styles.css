@@ -196,3 +196,4 @@
 .mt-clip .mt-edge-r { right: 0; border-right: 2px solid rgba(255,255,255,0.45); }
 .mt-clip .mt-edge:hover { background: rgba(181, 243, 109, 0.5); }
 .timeline-tool.snap-on { border-color: var(--green); color: var(--green); background: #1e281a; }
+[hidden] { display: none !important; }

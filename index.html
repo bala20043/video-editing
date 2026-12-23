@@ -152,8 +152,15 @@
                 </div>
               </div>
 
+              <div class="vc-field">
+                <label for="aeMode">Editing mode</label>
+                <select id="aeMode"><option value="full">Edit Full Video</option><option value="duration">Edit to Selected Duration</option><option value="range">Edit Custom Source Range</option></select>
+              </div>
+              <div class="vc-hint" id="aeSourceInfo">Source duration will be checked after upload.</div>
               <div class="vc-controls-grid">
-                <div class="vc-field"><label for="aeTargetDur">Target duration (s)</label><input type="number" id="aeTargetDur" min="3" max="180" value="8"></div>
+                <div class="vc-field" id="aeTargetWrap" hidden><label for="aeTargetDur">Target duration (seconds)</label><input type="number" id="aeTargetDur" min="3" max="600" value="60"></div>
+                <div class="vc-field" id="aeRangeStartWrap" hidden><label for="aeRangeStart">Source start (seconds)</label><input type="number" id="aeRangeStart" min="0" step="0.1" value="0"></div>
+                <div class="vc-field" id="aeRangeEndWrap" hidden><label for="aeRangeEnd">Source end (seconds)</label><input type="number" id="aeRangeEnd" min="0.1" step="0.1" value="30"></div>
                 <div class="vc-field"><label for="aeAspect">Aspect ratio</label><select id="aeAspect"><option value="16:9">16:9 Landscape</option><option value="9:16">9:16 Vertical</option><option value="1:1">1:1 Square</option></select></div>
                 <div class="vc-field"><label for="aeRes">Resolution</label><select id="aeRes"><option value="720p">720p (fast)</option><option value="1080p">1080p</option></select></div>
                 <div class="vc-field ae-check-wrap"><label class="vc-toggle"><input type="checkbox" id="aeIncludeTitle" checked><span>Add opening title (T2)</span></label></div>
@@ -183,7 +190,9 @@
               </div>
 
               <div class="vc-output-actions ae-actions">
-                <button type="button" class="button button-quiet" id="aeOpenStudioBtn" disabled>▤ &nbsp;Open in Multi-Track Studio</button>
+                <button type="button" class="button button-quiet" id="aeUndoBtn" disabled>↶ Undo</button>
+                <button type="button" class="button button-quiet" id="aeRedoBtn" disabled>↷ Redo</button>
+                <button type="button" class="button button-quiet" id="aeOpenStudioBtn" disabled>▤ &nbsp;Apply edits in Multi-Track Studio</button>
                 <a class="button button-primary vc-download-btn disabled" id="aeDownloadBtn" aria-disabled="true" download>↓ &nbsp;Download MP4</a>
               </div>
 
@@ -408,6 +417,18 @@
               </div>
 
               <div class="vc-field">
+                <label for="vcDuration">Requested video duration</label>
+                <select id="vcDuration">
+                  <option value="30">30 seconds</option><option value="60">1 minute</option>
+                  <option value="120">2 minutes</option><option value="180">3 minutes</option>
+                  <option value="300">5 minutes</option><option value="600">10 minutes</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <input type="number" id="vcCustomDuration" min="15" max="600" step="1" value="30" aria-label="Custom duration in seconds" hidden>
+                <div class="vc-hint" id="vcDurationWarning" hidden></div>
+              </div>
+
+              <div class="vc-field">
                 <div class="vc-label-row">
                   <label for="vcScript">Narration script</label>
                   <div class="vc-script-tools">
@@ -415,7 +436,7 @@
                     <span class="vc-counter" id="vcScriptMeta">0 words · ~0s</span>
                   </div>
                 </div>
-                <textarea id="vcScript" maxlength="4000" rows="6" placeholder="Write or edit the exact narration script to be spoken in the video…"></textarea>
+                <textarea id="vcScript" maxlength="20000" rows="6" placeholder="Write or edit the exact narration script to be spoken in the video…"></textarea>
                 <div class="vc-hint" id="vcAiScriptHint" hidden></div>
               </div>
 

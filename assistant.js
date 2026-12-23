@@ -41,7 +41,11 @@
       const d = await res.json();
       const badge = $('#astModeBadge');
       if (badge) badge.textContent = d.ai_configured ? `AI: ${d.ai_provider}` : 'Local fallback';
-    } catch {}
+    } catch (err) {
+      const badge = $('#astModeBadge');
+      if (badge) badge.textContent = 'Backend offline';
+      console.warn('Could not load Editing Assistant options:', err.message);
+    }
   }
 
   async function sendInstruction() {

@@ -46,7 +46,10 @@ def get_auto_edit_options():
 @router.post("/jobs", status_code=202)
 async def create_auto_edit_job(
     instruction: str = Form("Create an engaging highlight reel"),
-    target_duration: float = Form(10.0),
+    edit_mode: str = Form("duration"),
+    target_duration: float | None = Form(None, ge=3, le=600),
+    source_start: float | None = Form(None, ge=0),
+    source_end: float | None = Form(None, gt=0),
     aspect_ratio: str = Form("16:9"),
     resolution: str = Form("720p"),
     include_title: bool = Form(True),
@@ -65,7 +68,10 @@ async def create_auto_edit_job(
 
         return svc.create_auto_edit(
             instruction=instruction,
+            edit_mode=edit_mode,
             target_duration=target_duration,
+            source_start=source_start,
+            source_end=source_end,
             aspect_ratio=aspect_ratio,
             resolution=resolution,
             include_title=include_title,

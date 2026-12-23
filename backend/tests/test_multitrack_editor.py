@@ -22,6 +22,7 @@ from app.services import multitrack_editor as svc
 
 class MultiTrackEditorAPITests(unittest.TestCase):
     def setUp(self) -> None:
+        svc._export_queue.join()
         self.tmp = Path(tempfile.mkdtemp(prefix="framelab-mt-test-"))
         self.orig_root = svc.PROJECTS_ROOT
         svc.PROJECTS_ROOT = self.tmp
@@ -30,6 +31,7 @@ class MultiTrackEditorAPITests(unittest.TestCase):
         self.client = TestClient(app)
 
     def tearDown(self) -> None:
+        svc._export_queue.join()
         svc.PROJECTS_ROOT = self.orig_root
         with svc._lock:
             svc._exports.clear()

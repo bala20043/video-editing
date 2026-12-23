@@ -437,12 +437,18 @@ def queue_project_export(project_id: str) -> dict[str, Any]:
 
 def _set_export(project_id: str, **updates: Any) -> None:
     with _lock:
-        _exports[project_id].update(updates)
+        state = _exports.get(project_id)
+        if state is None:
+            return
+        state.update(updates)
 
 
 def _log_export(project_id: str, line: str) -> None:
     with _lock:
-        logs = _exports[project_id].setdefault("logs", [])
+        state = _exports.get(project_id)
+        if state is None:
+            return
+        logs = state.setdefault("logs", [])
         logs.append(line.strip())
         if len(logs) > 40:
             del logs[:-40]
