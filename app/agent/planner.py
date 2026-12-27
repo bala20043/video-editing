@@ -96,16 +96,34 @@ def build_execution_plan(
 
     if intent.intent == "analyse_reference":
         if ref_assets:
-            steps.append(
-                PlanStep(
-                    step_index=idx,
-                    tool_name="analyse_reference_video",
-                    description=f"Analyse {len(ref_assets[:5])} uploaded reference video(s).",
-                    arguments={"project_id": pid, "asset_ids": [a["id"] for a in ref_assets[:5]]},
-                    permission="analysis",
-                    requires_approval=False,
-                )
+            target_ids = [a["id"] for a in ref_assets[:5]]
+            target_set = set(target_ids)
+            matching_profile = next(
+                (p for p in ref_profiles if set(p.get("source_asset_ids") or []) == target_set),
+                None,
             )
+            if matching_profile:
+                steps.append(
+                    PlanStep(
+                        step_index=idx,
+                        tool_name="get_reference_profile",
+                        description=f"Load existing reference profile '{matching_profile['profile_name']}' for uploaded reference video(s).",
+                        arguments={"profile_id": matching_profile["id"]},
+                        permission="read_only",
+                        requires_approval=False,
+                    )
+                )
+            else:
+                steps.append(
+                    PlanStep(
+                        step_index=idx,
+                        tool_name="analyse_reference_video",
+                        description=f"Analyse {len(target_ids)} uploaded reference video(s).",
+                        arguments={"project_id": pid, "asset_ids": target_ids},
+                        permission="analysis",
+                        requires_approval=False,
+                    )
+                )
         return steps
 
     if intent.intent == "analyse_raw_footage":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from app.db.database import get_conn
@@ -22,13 +23,17 @@ def load_project_context(project_id: str) -> dict[str, Any]:
                 (pid,),
             ).fetchall()
         ]
-        ref_profiles = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT id, profile_name, updated_at FROM reference_profiles WHERE project_id = ? ORDER BY updated_at DESC",
-                (pid,),
-            ).fetchall()
-        ]
+        ref_profiles = []
+        for r in conn.execute(
+            "SELECT id, profile_name, source_asset_ids_json, updated_at FROM reference_profiles WHERE project_id = ? ORDER BY updated_at DESC",
+            (pid,),
+        ).fetchall():
+            d = dict(r)
+            try:
+                d["source_asset_ids"] = json.loads(d.pop("source_asset_ids_json", "[]") or "[]")
+            except Exception:
+                d["source_asset_ids"] = []
+            ref_profiles.append(d)
         footage_profiles = [
             dict(r)
             for r in conn.execute(

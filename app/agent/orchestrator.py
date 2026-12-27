@@ -10,9 +10,10 @@ from app.agent.context_manager import load_project_context
 from app.agent.event_manager import record_event
 from app.agent.intent_parser import parse_intent
 from app.agent.planner import build_execution_plan
-from app.agent.response_generator import build_agent_summary
+from app.agent.response_generator import build_agent_summary, format_reference_analysis_report
 from app.agent.tool_executor import execute_registered_tool
 from app.db.database import get_conn, utc_now
+from app.engines.reference_intel.profile_builder import load_profile as load_reference_profile
 
 ProgressCallback = Callable[[int, str, str], None]
 CancelCheck = Callable[[], bool]
@@ -125,7 +126,7 @@ def run_agent_orchestrator(
 
         if step.tool_name == "analyse_raw_footage":
             last_footage_profile_id = out.get("profile_id")
-        elif step.tool_name == "analyse_reference_video":
+        elif step.tool_name in ("analyse_reference_video", "get_reference_profile"):
             last_ref_profile_id = out.get("profile_id")
         elif step.tool_name == "generate_editing_plan":
             last_plan_id = out.get("plan_id")
@@ -138,10 +139,27 @@ def run_agent_orchestrator(
             {"tool_execution_id": exec_id, "plan_id": last_plan_id},
         )
 
-    if intent.intent == "create_edit_plan" and not last_plan_id:
+    reference_report: str | None = None
+    if intent.intent == "analyse_reference":
+        if last_ref_profile_id:
+            ref_prof = load_reference_profile(last_ref_profile_id)
+            if ref_prof:
+                reference_report = format_reference_analysis_report(ref_prof)
+        elif not context["reference_assets"]:
+            warnings.append(
+                "No reference video is uploaded in this project. "
+                "Please upload a reference video on the Reference screen, then ask me to analyse it again."
+            )
+    elif intent.intent == "create_edit_plan" and not last_plan_id:
         warnings.append("No editing plan was generated because the project has no uploaded raw footage or footage profile.")
 
-    summary = build_agent_summary(instruction, intent.execution_mode, step_outputs, warnings=warnings)
+    summary = build_agent_summary(
+        instruction,
+        intent.execution_mode,
+        step_outputs,
+        warnings=warnings,
+        reference_report=reference_report,
+    )
     completed_at = utc_now()
     _update_run(
         run_id,
