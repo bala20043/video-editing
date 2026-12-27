@@ -1,5 +1,0 @@
-yt-dlp
-scipy
-soundfile
-librosa
-matplotlib
