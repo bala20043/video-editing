@@ -1,126 +1,124 @@
-'use strict';
+/**
+ * FrameLab Electron Main Process — Secure, single-instance Windows desktop shell.
+ * Security: contextIsolation=true, nodeIntegration=false, sandbox=true.
+ */
+const http = require("node:http");
+const path = require("node:path");
+const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { checkHealth, startBackend, stopBackend, waitForHealth } = require("./backend-lifecycle.cjs");
 
-const path = require('node:path');
-const { app, BrowserWindow, session } = require('electron');
-const { browserWindowOptions, isTrustedNavigation, CONTENT_SECURITY_POLICY } = require('./security.cjs');
-const { startBackend, stopBackend } = require('./backend-lifecycle.cjs');
+const PORT = Number(process.env.FRAMELAB_PORT || 8000);
+const BASE_URL = `http://127.0.0.1:${PORT}`;
+const HEALTH_URL = `${BASE_URL}/health`;
+const DEPS_URL = `${BASE_URL}/health/dependencies`;
 
-app.setName('FrameLab');
-app.setAppUserModelId('com.framelab.videoeditor');
-if (process.env.FRAMELAB_USER_DATA_DIR) {
-  app.setPath('userData', path.resolve(process.env.FRAMELAB_USER_DATA_DIR));
+function fetchJson(url, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const req = http.get(url, { timeout: timeoutMs }, (res) => {
+      let raw = "";
+      res.on("data", (c) => { raw += c; });
+      res.on("end", () => {
+        try { resolve(JSON.parse(raw)); } catch { resolve(null); }
+      });
+    });
+    req.on("error", () => resolve(null));
+    req.on("timeout", () => { req.destroy(); resolve(null); });
+  });
 }
 
-const projectRoot = path.resolve(__dirname, '..');
-const backendDir = path.join(projectRoot, 'backend');
-const resourcesPath = process.resourcesPath;
-const packaged = app.isPackaged;
-let backend = null;
 let mainWindow = null;
-let shutdownStarted = false;
+let backendProc = null;
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-}
-
-function statusPage(title, message, isError = false) {
-  const safeTitle = escapeHtml(title);
-  const safeMessage = escapeHtml(message);
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111412;color:#e9eee7;font:16px/1.6 "Segoe UI",sans-serif}.card{width:min(620px,calc(100vw - 44px));padding:28px;border:1px solid #343a35;border-radius:12px;background:#191d1a;box-shadow:0 24px 80px #0008}h1{font-size:24px;margin:0 0 10px;color:${isError ? '#f2a291' : '#b8dc8b'}}p{margin:0;color:#b6beb5;white-space:pre-wrap;overflow-wrap:anywhere}.brand{margin-top:24px;color:#879087;font-size:12px;letter-spacing:.14em}</style></head><body><main class="card"><h1>${safeTitle}</h1><p>${safeMessage}</p><div class="brand">FRAME LAB · LOCAL DESKTOP</div></main></body></html>`;
-}
-
-function applyContentSecurityPolicy() {
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CONTENT_SECURITY_POLICY] } });
+// Single-instance lock
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
   });
 }
 
-function createWindow(baseUrl = null) {
-  const options = browserWindowOptions(path.join(__dirname, 'preload.cjs'));
-  options.title = `FrameLab ${app.getVersion()}`;
-  if (packaged) options.icon = path.join(resourcesPath, 'FrameLab.ico');
-  if (baseUrl) {
-    options.webPreferences.additionalArguments = [`--framelab-api-base=${baseUrl}`];
-  } else {
-    delete options.webPreferences.preload;
-  }
-  const window = new BrowserWindow(options);
-  window.setTitle(`FrameLab ${app.getVersion()}`);
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  if (baseUrl) {
-    const trustedOrigin = new URL(baseUrl).origin;
-    window.webContents.on('will-navigate', (event, destination) => {
-      if (!isTrustedNavigation(destination, trustedOrigin)) event.preventDefault();
-    });
-    window.webContents.on('will-redirect', (event, destination) => {
-      if (!isTrustedNavigation(destination, trustedOrigin)) event.preventDefault();
-    });
-  }
-  window.on('closed', () => {
-    if (mainWindow === window) mainWindow = null;
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 700,
+    backgroundColor: "#090c12",
+    title: "FrameLab",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   });
-  mainWindow = window;
-  return window;
+
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  const devUrl = process.env.FRAMELAB_DEV_UI_URL;
+  mainWindow.loadURL(devUrl || BASE_URL);
 }
 
-async function showFailure(message) {
-  const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : createWindow();
-  try {
-    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(statusPage('FrameLab could not start', message, true))}`);
-  } catch (error) {
-    console.error('Could not display the FrameLab startup error screen:', error);
-  }
-}
+ipcMain.handle("framelab:get-app-info", () => ({
+  name: "FrameLab",
+  version: app.getVersion(),
+  userDataPath: app.getPath("userData"),
+  backendUrl: BASE_URL,
+  platform: process.platform,
+}));
 
-async function openEditor() {
-  try {
-    backend = await startBackend({
-      projectRoot,
-      backendDir,
-      userDataPath: app.getPath('userData'),
-      resourcesPath,
-      packaged,
-      nodeExecutable: packaged ? process.execPath : null,
+app.whenReady().then(async () => {
+  const alreadyHealthy = await checkHealth(HEALTH_URL);
+  if (!alreadyHealthy) {
+    const started = startBackend({
+      userDataPath: app.getPath("userData"),
+      repoRoot: path.resolve(__dirname, ".."),
+      resourcesPath: process.resourcesPath,
+      isPackaged: app.isPackaged,
+      port: PORT,
     });
-    backend.child.once('exit', (code, signal) => {
-      if (shutdownStarted) return;
-      const reason = signal ? `signal ${signal}` : `exit code ${code}`;
-      const message = `The local FrameLab backend stopped unexpectedly (${reason}). Restart FrameLab to continue editing.`;
-      console.error(message);
-      if (mainWindow && !mainWindow.isDestroyed()) showFailure(message);
-    });
-    const window = createWindow(backend.baseUrl);
-    await window.loadURL(`${backend.baseUrl}/`);
-  } catch (error) {
-    console.error(error);
-    await showFailure(error.message || String(error));
+    backendProc = started.child;
+
+    const ok = await waitForHealth(HEALTH_URL, 25000);
+    if (!ok) {
+      dialog.showErrorBox(
+        "FrameLab Backend Error",
+        `Could not start the local FrameLab backend on ${BASE_URL}.\nCheck logs at: ${started.logPath}`
+      );
+      stopBackend(backendProc);
+      app.quit();
+      return;
+    }
   }
-}
 
-app.whenReady().then(() => {
-  applyContentSecurityPolicy();
-  return openEditor();
-}).catch((error) => showFailure(error.message || String(error)));
+  createWindow();
 
-app.on('activate', () => {
-  if (mainWindow || !backend) return;
-  const window = createWindow(backend.baseUrl);
-  window.loadURL(`${backend.baseUrl}/`).catch((error) => showFailure(error.message || String(error)));
+  const deps = await fetchJson(DEPS_URL);
+  if (deps && Array.isArray(deps.warnings) && deps.warnings.length > 0 && mainWindow) {
+    dialog.showMessageBox(mainWindow, {
+      type: "warning",
+      title: "FrameLab Dependency Notice",
+      message: "Some optional or required external tools were not found.",
+      detail: deps.warnings.join("\n\n"),
+    });
+  }
 });
 
-app.on('window-all-closed', () => app.quit());
+app.on("before-quit", () => {
+  stopBackend(backendProc);
+});
 
-app.on('before-quit', (event) => {
-  if (shutdownStarted || !backend?.child) return;
-  event.preventDefault();
-  shutdownStarted = true;
-  stopBackend(backend).catch((error) => console.error('Could not stop FrameLab backend cleanly:', error)).finally(() => {
-    backend = null;
+app.on("window-all-closed", () => {
+  stopBackend(backendProc);
+  if (process.platform !== "darwin") {
     app.quit();
-  });
+  }
 });
 
-process.on('uncaughtException', (error) => {
-  console.error(error);
-  if (mainWindow && !mainWindow.isDestroyed()) showFailure(error.message || String(error));
-});

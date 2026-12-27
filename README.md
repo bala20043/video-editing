@@ -1,167 +1,171 @@
-# FrameLab
+# FrameLab — AI Video Editor
 
-FrameLab is a Windows and web video editing application. It combines a browser interface, a FastAPI backend, FFmpeg media processing, an Electron desktop shell, and the Motion Educator rendering engine. FrameLab does not train its own AI model: optional external providers draft scripts or edit plans, deterministic code builds edit plans, and Motion Educator renders animated AI Video Creation scenes.
+FrameLab is a local-first Windows desktop AI Video Editor built around a Figma-matched React Studio UI, a modular FastAPI backend, SQLite persistence, FFmpeg/FFprobe media processing, offline Remotion kinetic overlays, automated quality assurance, and a rule-based AI Editing Agent.
 
-## Features
+- **Current branch:** `feature/framelab-new-ui`
+- **Desktop release:** `11.0.0` (`desktop/release/FrameLab Setup 11.0.0.exe`, **252.76 MB**)
+- **Backend API:** `2.0.0-phase2` (SQLite schema version `8`, single-worker queue `concurrency=1`)
 
-- AI Video Creation with English and Tamil narration, topic based script drafting when an API key is configured, templates, uploaded media, preview, progress, and MP4 download. Requested durations are 30 seconds, 1, 2, 3, 5, or 10 minutes, or a custom 15–600 seconds. Render length follows synthesized narration; FrameLab reports requested and actual lengths without stretching the audio.
-- Reference based style analysis and editable clip plans.
-- AI Auto Edit in three modes: edit the full source (retaining all footage except sustained black intervals), select a final duration (3–600 seconds), or edit a validated source range. The app analyzes visual changes, black frames, and silence and shows the resulting plan and preview before the user opens the editable project. Background music and title overlays can be included.
-- Multi-Track Studio for video, image, audio, title, and caption tracks, with project persistence, timeline history, preview, and FFmpeg export.
-- Editing Assistant and local project storage. AI planning providers are optional; deterministic editing and manual workflows remain available.
-- Electron desktop application using the same frontend and FastAPI features. Desktop project data is stored in the user data directory.
+---
 
 ## Architecture
 
-- `index.html`, `styles.css`, `app.js`, `auto_edit.js`, `multitrack.js`, `assistant.js`, and `cloud.js` implement the frontend (including the Phase H Cloud Projects dashboard & Auth UI).
-- `backend/app/api/` exposes FastAPI routes (`auth`, `editable_projects`, `video_creation`, `style_editing`, `multitrack_editor`, `auto_editing`, `editing_assistant`).
-- `backend/app/services/` validates inputs, enforces ownership, manages Supabase clients, performs temporary-file cleanup, analyzes media, persists projects, and runs FFmpeg or Motion Educator processing.
-- `supabase/migrations/` stores the PostgreSQL schema, strict RLS policies, and private Storage bucket definitions.
-- `desktop/` contains the Electron main/preload processes, backend lifecycle, Windows packaging configuration, and runtime tests. Installer build details are in [desktop/INSTALLER.md](desktop/INSTALLER.md).
-- `workspace/motion-educator/` is the local rendering engine checkout and is intentionally separate from the FrameLab application source.
+| Layer | Location | Technology |
+|---|---|---|
+| **Studio UI** | `frontend/` | React `18.3.1`, TypeScript `5.7.2`, Vite `5.4.11`, Tailwind CSS `3.4.15`, `lucide-react` `0.460.0` |
+| **Desktop Shell** | `desktop/` | Electron `33.2.1`, `electron-builder` `25.1.8` (NSIS), `contextIsolation=true`, `nodeIntegration=false`, `sandbox=true` |
+| **Backend API** | `app/` | Python `3.12`, FastAPI `0.168.4`, Uvicorn `0.58.0`, Pydantic `2.14.4`, `python-multipart` |
+| **Database** | `data/editor.sqlite` (dev) / `%APPDATA%\framelab-desktop\data\editor.sqlite` (installed) | SQLite (schema `v8`, transactional migrations) |
+| **Job Worker** | `app/queue/` | Persistent sequential queue (`concurrency=1` for ~6 GB RAM CPUs) |
+| **Reference Intelligence** | `app/engines/reference_intel/` | FFmpeg scene/color/motion/transition + `ebur128` + `librosa` BPM analysis |
+| **Footage Intelligence** | `app/engines/footage_intel/` | Shot segmentation, quality metrics & profile persistence |
+| **Editing Decisions & Agent** | `app/engines/editing_decisions/`, `app/agent/` | Deterministic rule-based planner & approval-gated tool execution |
+| **Multitrack Timeline** | `app/engines/timeline/` | Tracks, integer-ms clips, EDL generation, persistent Undo/Redo history |
+| **Audio Design & SFX** | `app/engines/audio/` | Cached waveform peaks, volume automation keyframes, music ducking |
+| **Video Rendering** | `app/engines/rendering/` | Low-memory CPU FFmpeg (`libx264`/`aac`, `-threads 2`), progress parsing & FFprobe validation |
+| **Kinetic Overlays** | `remotion/`, `app/engines/overlays/` | Remotion `4.0.242` transparent WebM (`yuva420p`) + Tamil/English shaping + FFmpeg compositing |
+| **Quality Assurance** | `app/engines/quality_assurance/` | Integrity/decode, black/freeze frames, loudness/silence, A/V sync, overlay bounds & scoring |
 
-## Cloud Platform & Supabase Setup (Phase 9)
+---
 
-FrameLab supports **two explicit operating modes**:
-- **Local Mode (default / Windows Electron Desktop):** Active when Supabase environment variables are absent. All projects, timelines, and editable manifests stay on the local device; no login is required.
-- **Cloud Mode (Browser / Web):** Active when `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are configured. Users authenticate via Supabase Auth, and editable project manifests and versions are isolated per user under PostgreSQL RLS and private Storage buckets.
+## Installation & Development Setup
 
-### Dedicated Supabase Project
-Use a **dedicated** Supabase project for FrameLab (for example `framelab-ai`, region `ap-south-1`). Do not share tables or buckets with unrelated apps.
+### Prerequisites
+- **Windows 10/11** (64-bit) for desktop installer builds.
+- **Python 3.12**
+- **Node.js** (`v20+` / `v24+`) and **npm**
+- **FFmpeg & FFprobe** on `PATH` (e.g. `winget install Gyan.FFmpeg`)
 
-### Environment Variables
-Copy `.env.example` to `.env` (never commit `.env` or real keys):
-
-```env
-SUPABASE_URL=https://your-project-ref.supabase.co
-SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_publishable_key_here
-# Server-side ONLY — NEVER expose to browser assets or public config responses
-SUPABASE_SECRET_KEY=sb_secret_your_server_only_secret_key_here
-
-# Optional AI providers (server-side only)
-GEMINI_API_KEY=
-OPENAI_API_KEY=
-
-# Optional runtime overrides
-FRAMELAB_DATA_DIR=
-FRAMELAB_MOTION_ENGINE_DIR=
-FRAMELAB_MOTION_WORKSPACE_DIR=
-FRAMELAB_CORS_ORIGINS=http://127.0.0.1:8000,http://localhost:8000
-FRAMELAB_TEMP_RETENTION_HOURS=24
-```
-
-The pinned backend SDK version in `backend/requirements.txt` is `supabase==2.34.3`.
-
-### Database Migrations & Tables
-Apply [supabase/migrations/20261223000100_phase9_schema_and_storage.sql](supabase/migrations/20261223000100_phase9_schema_and_storage.sql) via the Supabase Dashboard SQL Editor, Supabase CLI (`supabase db push`), or Supabase MCP.
-
-Tables created in `public` (all with **Row Level Security enabled**, `anon` revoked, owner-only `SELECT`/`INSERT`/`UPDATE`/`DELETE` policies for `TO authenticated` using `(select auth.uid())`, and `USING` + `WITH CHECK` on `UPDATE`):
-1. `profiles` (linked to `auth.users(id)` with automatic signup trigger in private schema)
-2. `projects`
-3. `project_assets` (composite FK `(project_id, user_id) -> projects(id, user_id)`)
-4. `generation_jobs` (composite FK `(project_id, user_id) -> projects(id, user_id)`)
-5. `project_versions` (composite FK `(project_id, user_id) -> projects(id, user_id)`, unique `(project_id, version_number)`)
-
-### Private Storage Buckets
-All five buckets are **private (`public = false`)** and use the owner-scoped path format `{user_id}/{project_id}/{asset_id}/{filename}` enforced by `private.owns_storage_object(name)`:
-- `reference-files` (reference videos/images, 50 MB max per object)
-- `source-media` (raw videos/images/audio, 50 MB max per object)
-- `editable-projects` (versioned JSON manifests & editable sources, 50 MB max per object)
-- `generated-videos` (final exported MP4s & thumbnails, 50 MB max per object)
-- `temporary-renders` (intermediate render artifacts eligible for post-export cleanup, 50 MB max per object)
-
-> **Storage size limit note:** Supabase Free tier enforces a **50 MB per-object upload limit**. Chunked/resumable uploads do not bypass the per-object plan limit. Larger raw/exported video storage requires upgrading the Supabase plan or using an external S3-compatible object store (e.g., Cloudflare R2 / AWS S3).
-
-### Editable AI Video Projects & Versioning
-`/api/editable-projects` stores validated JSON manifests (`manifest_version: "1.0"`) containing storyboard JSON, narration/voice settings, allowlisted template IDs/settings, linked media/reference asset IDs, audio/music/caption settings, and render settings.
-- **No arbitrary code execution:** Manifests reject forbidden keys (`html`, `javascript`, `python_code`, `supabase_secret_key`, `service_role`, tokens, passwords) and `<script>` / `eval(` / `exec(` patterns. Re-rendering reconstructs jobs solely from validated templates and structured manifest fields.
-- **Non-destructive versioning:** Restoring an older version appends a new version (`max_version + 1`) so newer versions are never destroyed.
-- **Duplication:** Clones the latest manifest into a new independent project (`v1`) preserving asset ID references.
-
-### Permanent vs. Temporary Files & Cleanup Policy
-`backend/app/services/cleanup.py` enforces strict allowlisted cleanup:
-- **Permanent (never auto-deleted):** `job.json`, `storyboard.json`, `index.html`, `film.css`, `film.js`, `media/*`, final audio under `voice/`, `out/final.mp4`, `out/export.mp4`, and all `editable_projects/` manifests & `versions/`.
-- **Temporary (eligible after verification):** `out/picture.mp4`, `out/frames/`, `.tmp/`, `.txt/`, and `*.tmp` / `*.part` / `*.partial` / `*.temp.mp4` / `*.temp.wav` files.
-- Completed jobs are cleaned **only after `ffprobe` verifies** the final MP4 exists, is non-empty, has a valid video stream, and has positive duration.
-- Failed, queued, running, and interrupted jobs preserve temporary files for recovery; abandoned failed jobs older than `FRAMELAB_TEMP_RETENTION_HOURS` (default `24`) have **only** allowlisted temporary artifacts removed.
-- Cloud cleanup is strictly restricted to bucket `temporary-renders` after server-side ownership verification. Repeated runs are idempotent and logged to `.cleanup_log.jsonl`.
-
-### Security Summary
-- **JWT verification:** Cloud mode requires `Authorization: Bearer <token>` verified server-side via Supabase Auth (`/api/auth/me`, `/api/editable-projects/*`). Missing, invalid, or expired tokens return `401`.
-- **Public configuration:** `GET /api/config/public` returns only non-secret fields (`mode`, `supabase_enabled`, `supabase_url`, `supabase_publishable_key`, `buckets`, `max_file_bytes`, `cloud_rendering_worker_required`). `SUPABASE_SECRET_KEY` is never exposed to frontend code.
-- **No unimplemented bypasses:** The Cloud Projects UI does not expose a project Delete button (no delete API exists) and honestly notes that direct browser-to-Supabase Storage upload/signed-download endpoints are not yet wired.
-
-### Cloud Deployment & Dedicated Rendering Worker
-- Deploy the FastAPI backend with `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (server-side only), and `FRAMELAB_CORS_ORIGINS` set to your production web origin(s).
-- Serve the static frontend (`index.html`, `styles.css`, `*.js`) either from FastAPI or a static host pointing to the backend API.
-- **Important limitation:** Long-running FFmpeg and Motion Educator renders must **not** run inside Supabase Edge Functions or depend on a user's local Windows desktop. Cloud website rendering requires a **dedicated containerized cloud rendering worker** wired to a job queue (not yet deployed in Phase 9).
-
-## Requirements
-
-- Windows 10/11, Python 3.10+, Node.js, FFmpeg, and FFprobe.
-- Motion Educator and its required Node/Playwright dependencies for AI Video Creation.
-- Internet access for Edge TTS narration and optional cloud AI provider calls. Editing and FFmpeg exports operate locally once the app and dependencies are installed.
-- FFmpeg and FFprobe are external runtime dependencies. The installer does not claim to bundle them.
-
-## Development setup (PowerShell)
-
-Create an environment and install backend requirements:
-
+### 1. Python Backend Environment
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pip install `
+  fastapi==0.168.4 uvicorn==0.58.0 pydantic==2.14.4 python-multipart==0.0.37 `
+  httpx==0.28.1 pillow==13.0.0 numpy==2.5.5 soundfile==0.14.0 librosa==1.0.1
 ```
 
-Provide the Motion Educator checkout and install its dependencies using that project's Windows instructions. Do not replace an existing `workspace` checkout with a fresh clone. Optional background music assets can be placed in Motion Educator's documented music folder.
-
-To enable AI script drafting or cloud edit planning, set one of `GEMINI_API_KEY` / `GOOGLE_API_KEY` or `OPENAI_API_KEY` in the backend environment. These are optional. The app uses the configured external provider and does not expose those credentials to the renderer.
-
-Start the web application:
-
+### 2. Install Frontend, Remotion & Desktop Dependencies
 ```powershell
-Set-Location backend
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+cd frontend; npm ci; cd ..
+cd remotion; npm ci; cd ..
+cd desktop; npm ci; cd ..
 ```
 
-Open `http://127.0.0.1:8000`. The Electron development shell can be run from `desktop` with `npm start`; the desktop shell starts its backend and supplies the chosen loopback API address.
+---
 
-## AI Video Creation
+## Running in Development Mode
 
-1. Enter a topic and write a narration script, or use **Draft with AI** when a provider key is configured.
-2. Select language, voice, requested duration, aspect ratio, template, and optional uploaded media.
-3. Generate. FrameLab synthesizes narration, builds scenes for the measured narration length, renders with Motion Educator, and muxes the MP4 with FFmpeg.
-4. Preview or download the MP4. The result reports the requested duration, measured output duration, and difference. A duration mismatch reflects the script's actual spoken length; the renderer does not stretch short narration to meet a target.
-
-## AI Auto Edit
-
-- **Edit Full Video** analyzes each complete source sequentially in bounded 60-second visual-sampling chunks and keeps its footage, excluding only detected black intervals lasting at least one second. Valid non-black spans of at least 0.2 seconds are retained (the Multi-Track clip minimum). Silence is analyzed and reported but is retained to avoid removing meaningful pauses.
-- **Edit to Selected Duration** ranks non-overlapping candidate windows and aims for the requested 3–600 second duration. A source shorter than the target can produce a shorter result.
-- **Edit Custom Source Range** validates start/end against every uploaded video, then analyzes and edits that source span.
-
-Each mode creates a normal editable Multi-Track project. An optional music file is placed on the audio track with lower gain when source clips contain audio; an optional opening title is placed on the title track. Export progress and errors come from the backend job.
-
-## Tests
-
-Run the backend regression suite from the repository root:
-
+### Backend (FastAPI on `http://127.0.0.1:8000`)
 ```powershell
-Set-Location backend
-..\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe desktop_entry.py
 ```
 
-Run the Electron runtime tests:
+### Frontend (Vite dev server)
+```powershell
+cd frontend
+npm run dev
+```
+
+### Electron Desktop Shell (dev mode)
+```powershell
+cd frontend; npm run build; cd ..
+cd desktop; npm start
+```
+> **Note (VS Code / Antigravity integrated terminals):** If `ELECTRON_RUN_AS_NODE=1` is set in your shell, run `Remove-Item Env:ELECTRON_RUN_AS_NODE` before launching Electron from the terminal.
+
+---
+
+## Building the Windows Installer
 
 ```powershell
-Set-Location desktop
+# 1. Build React Studio UI
+cd frontend; npm run build; cd ..
+
+# 2. Package FastAPI backend with PyInstaller (--onedir)
+.\.venv\Scripts\python.exe -m pip install pyinstaller
+.\.venv\Scripts\pyinstaller.exe --noconfirm --clean --onedir --console --name FrameLabBackend `
+  --collect-submodules app --collect-submodules uvicorn `
+  --hidden-import sqlite3 --hidden-import multipart --hidden-import email.mime.multipart `
+  --hidden-import numpy --hidden-import soundfile --hidden-import librosa `
+  --exclude-module pytest --exclude-module torch --exclude-module tensorflow `
+  --exclude-module matplotlib --exclude-module tkinter --exclude-module pandas `
+  --exclude-module cv2 --exclude-module IPython --exclude-module jupyter `
+  --exclude-module playwright --exclude-module moviepy --exclude-module manim `
+  --exclude-module whisper --exclude-module faster_whisper `
+  --distpath dist --workpath build\pyinstaller --specpath build\pyinstaller desktop_entry.py
+
+# 3. Build Windows NSIS installer
+cd desktop
 npm test
+npm run dist:win
+```
+Output installer: `desktop/release/FrameLab Setup 11.0.0.exe` (**252.76 MB**).
+
+---
+
+## Verification Commands
+
+```powershell
+# Backend compile check
+.\.venv\Scripts\python.exe -m compileall -q app desktop_entry.py
+
+# Full backend regression suite (74 tests across 23 modules)
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_phase*.py" -v
+
+# Frontend TypeScript check, unit tests & production build
+cd frontend; npm run typecheck; npm run build; cd ..
+node --test frontend\tests\timelineMath.test.mjs
+
+# Electron desktop lifecycle tests
+cd desktop; npm test; cd ..
 ```
 
-These tests include real FFmpeg exports where noted by their test cases. They do not replace a GUI run with installed external dependencies. Report provider, network, FFmpeg, Playwright, and Motion Educator availability when performing end-to-end checks.
+---
 
-## Known limitations
+## External Dependencies & Licensing
 
-- Cloud script drafting and edit planning require a user supplied provider key; output depends on the selected provider and network availability.
-- AI Auto Edit uses deterministic FFmpeg and sampled visual heuristics when no planner is configured. It does not understand scene meaning. Full mode only removes sustained black intervals; detected silence is retained.
-- Automatic Whisper transcription is deferred on low-RAM systems. Captions can be added manually in Multi-Track Studio.
-- AI Video Creation needs network access for Edge TTS. Actual duration depends on the narration generated from the supplied script.
-- Installer builds require the documented Windows packaging environment and external FFmpeg/FFprobe on the target system.
+Resolved in order via `app/utils/binaries.py`:
+1. Environment variables: `FRAMELAB_FFMPEG_PATH`, `FRAMELAB_FFPROBE_PATH`, `FRAMELAB_NODE_PATH`, `FRAMELAB_REMOTION_DIR`
+2. Packaged app folder: `resources/bin/{ffmpeg,ffprobe,node}.exe`, `resources/remotion/`
+3. System `PATH`
+
+- **FFmpeg & FFprobe:** Standard full builds (e.g. Gyan.dev GPLv3) include GPL codecs like `libx264` and are **not** bundled inside the default installer. Install with `winget install Gyan.FFmpeg` or place licensed binaries in `resources/bin/`.
+- **Node.js:** Expected on host `PATH` (or bundled in `resources/bin/node.exe`) to invoke packaged Remotion overlays.
+- **Remotion runtime:** `remotion/src`, `remotion/package.json`, and `remotion/node_modules` (excluding `.cache/`, `typescript/`, `@types/`, keeping `.remotion/chrome-headless-shell`) are bundled inside `resources/remotion/` for offline rendering.
+- **Diagnostics endpoint:** `GET http://127.0.0.1:8000/health/dependencies` reports resolved binary paths and actionable warnings.
+
+---
+
+## Offline Capabilities & Known Limitations
+
+- **Fully offline core workflows:** Project management, media import, reference/footage analysis, rule-based agent, multitrack editing, Undo/Redo, audio waveforms/ducking, Remotion English & Tamil overlays, FFmpeg rendering, and QA run locally with zero internet required.
+- **Low-RAM target (~6 GB RAM, integrated Radeon):** Background worker runs one heavy job at a time (`queue_concurrency=1`).
+- **Whisper transcription:** Deferred on low-RAM systems (`whisper_model_present: false` inside packaged app). English and Tamil captions are supported via Remotion overlays.
+- **Code signing & icon:** Installer is currently unsigned (`signAndEditExecutable: false`) and uses the default Electron icon.
+- **Backend bundle size:** `dist/FrameLabBackend` is `296.15 MB` primarily because `librosa.beat.beat_track` requires `numba`/`llvmlite` (`114.79 MB`) and `scipy` (`67.41 MB`) at runtime.
+
+---
+
+## Data Storage, Backup & Troubleshooting
+
+- **Installed app user data:** `%APPDATA%\framelab-desktop\data\` (`editor.sqlite`, `projects/`, `overlay_cache/`).
+- **Backend logs:** `%APPDATA%\framelab-desktop\logs\backend.log`.
+- **Uninstall safety:** `deleteAppDataOnUninstall: false` preserves all user projects, media, and exports on uninstall.
+- **Backup:** Copy `%APPDATA%\framelab-desktop\data\` while FrameLab is closed.
+- **Troubleshooting:** Check `GET /health/dependencies` for missing FFmpeg/Node/Remotion paths, and inspect `backend.log` for startup or render errors.
+
+---
+
+## Phase Documentation Index
+
+- [`planning/PHASE1_ARCHITECTURE_AND_PLAN.md`](planning/PHASE1_ARCHITECTURE_AND_PLAN.md)
+- [`planning/API_CONTRACTS.md`](planning/API_CONTRACTS.md)
+- [`planning/PHASE4_FOOTAGE_INTELLIGENCE_AND_AGENT.md`](planning/PHASE4_FOOTAGE_INTELLIGENCE_AND_AGENT.md)
+- [`planning/PHASE5_PROFESSIONAL_EDITING_ENGINE.md`](planning/PHASE5_PROFESSIONAL_EDITING_ENGINE.md)
+- [`planning/PHASE6_FFMPEG_RENDERING_PIPELINE.md`](planning/PHASE6_FFMPEG_RENDERING_PIPELINE.md)
+- [`planning/PHASE7_REMOTION_KINETIC_OVERLAYS.md`](planning/PHASE7_REMOTION_KINETIC_OVERLAYS.md)
+- [`planning/PHASE8_QUALITY_ASSURANCE_ENGINE.md`](planning/PHASE8_QUALITY_ASSURANCE_ENGINE.md)
+- [`planning/PHASE9_REACT_STUDIO_UI.md`](planning/PHASE9_REACT_STUDIO_UI.md)
+- [`planning/PHASE10_AUDIO_DESIGN_AND_SFX.md`](planning/PHASE10_AUDIO_DESIGN_AND_SFX.md)
+- [`planning/PHASE11_ELECTRON_DESKTOP_PACKAGING.md`](planning/PHASE11_ELECTRON_DESKTOP_PACKAGING.md)
+- [`planning/PHASE12_FINAL_INTEGRATION_AND_RELEASE.md`](planning/PHASE12_FINAL_INTEGRATION_AND_RELEASE.md)

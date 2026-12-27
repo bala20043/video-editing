@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__, config
-from app.api import agent, editing, footage, health, jobs, media, projects
+from app.api import agent, audio, editing, footage, health, jobs, media, overlays, projects, qa, render, timeline
 from app.db.database import init_db
 from app.queue import worker
 
@@ -43,4 +43,19 @@ app.include_router(jobs.router)
 app.include_router(footage.router)
 app.include_router(editing.router)
 app.include_router(agent.router)
+app.include_router(timeline.router)
+app.include_router(render.router)
+app.include_router(overlays.router)
+app.include_router(qa.router)
+app.include_router(audio.router)
+
+# Serve built React Studio UI same-origin when present (production / Electron desktop)
+import os
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+
+_frontend_override = os.environ.get("FRAMELAB_FRONTEND_DIST")
+_FRONTEND_DIST = Path(_frontend_override) if _frontend_override else (config.REPO_ROOT / "frontend" / "dist")
+if _FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="studio_ui")
 

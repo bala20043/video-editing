@@ -17,6 +17,8 @@ class ParsedIntent(BaseModel):
         "analyse_raw_footage",
         "analyse_reference",
         "inspect_assets",
+        "inspect_timeline",
+        "generate_timeline",
         "explain_plan",
         "unsupported_destructive",
         "unknown",

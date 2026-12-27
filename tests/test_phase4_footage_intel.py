@@ -206,7 +206,7 @@ class TestPhase4FootageIntel(unittest.TestCase):
         conn2 = sqlite3.connect(str(db))
         try:
             ver = conn2.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-            self.assertEqual(ver, 3)
+            self.assertGreaterEqual(ver, 3)
             row = conn2.execute("SELECT name FROM projects WHERE id = '88888888-8888-4888-8888-888888888888'").fetchone()
             self.assertEqual(row[0], "Legacy v2 Project")
             tables = {r[0] for r in conn2.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}

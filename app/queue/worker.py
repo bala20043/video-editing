@@ -248,6 +248,64 @@ def _execute_job(job: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]
             cancel_check=lambda: _is_cancel_requested(job_id),
         )
 
+    if job_type == "render_video":
+        from app.engines.rendering.render_manager import execute_render_job
+
+        return execute_render_job(
+            job_id=job_id,
+            project_id=job["project_id"] or "",
+            profile_dict=payload.get("profile") or {},
+            output_name=payload.get("output_name"),
+            progress_cb=_progress,
+            cancel_check=lambda: _is_cancel_requested(job_id),
+        )
+
+    if job_type == "overlay_preview":
+        from app.engines.overlays.overlay_store import get_overlay, list_overlays
+        from app.engines.overlays.remotion_runner import render_overlay_asset
+        from app.services.storage import get_job_tmp_dir
+
+        pid = job["project_id"] or ""
+        oid = payload.get("overlay_id")
+        spec = get_overlay(pid, oid) if oid else (list_overlays(pid)[0] if list_overlays(pid) else None)
+        if not spec:
+            raise ValueError("Overlay not found for preview.")
+        _progress(25, "rendering_overlay", f"Rendering Remotion overlay '{spec.template}'.")
+        out_path = render_overlay_asset(
+            spec,
+            width=int(payload.get("width", 640)),
+            height=int(payload.get("height", 360)),
+            fps=int(payload.get("fps", 24)),
+            work_dir=get_job_tmp_dir(job_id),
+            cancel_check=lambda: _is_cancel_requested(job_id),
+        )
+        return {
+            "placeholder": False,
+            "overlay_id": spec.id,
+            "asset_path": str(out_path),
+            "file_size": out_path.stat().st_size,
+        }
+
+    if job_type == "qa_check":
+        from app.engines.quality_assurance.models import QAThresholds
+        from app.engines.quality_assurance.qa_manager import run_export_qa
+
+        th_raw = payload.get("thresholds")
+        th = QAThresholds.model_validate(th_raw) if th_raw else None
+        rep = run_export_qa(
+            project_id=job["project_id"] or "",
+            export_id=payload["export_id"],
+            thresholds=th,
+            progress_cb=_progress,
+        )
+        return {
+            "placeholder": False,
+            "report_id": rep.report_id,
+            "overall_status": rep.overall_status,
+            "overall_score": rep.overall_score,
+            "finding_count": len(rep.findings),
+        }
+
     _update_progress(job_id, 25, f"Placeholder handler active for {job_type}")
     time.sleep(0.05)
     if _is_cancel_requested(job_id):

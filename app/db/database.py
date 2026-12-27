@@ -263,6 +263,120 @@ CREATE INDEX IF NOT EXISTS idx_agent_activity_run ON agent_activity_events(run_i
 """
 
 
+_SCHEMA_V4_SQL = """
+CREATE TABLE IF NOT EXISTS timelines (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 1,
+  history_cursor INTEGER NOT NULL DEFAULT 0,
+  timeline_json TEXT NOT NULL,
+  edl_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS timeline_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  timeline_id TEXT NOT NULL REFERENCES timelines(id) ON DELETE CASCADE,
+  seq_index INTEGER NOT NULL,
+  operation TEXT NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_timeline_history_seq ON timeline_history(timeline_id, seq_index);
+CREATE INDEX IF NOT EXISTS idx_timelines_project_id ON timelines(project_id);
+"""
+
+
+_SCHEMA_V5_SQL = """
+CREATE TABLE IF NOT EXISTS render_outputs (
+  id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  timeline_version INTEGER NOT NULL,
+  profile_name TEXT NOT NULL,
+  storage_path TEXT,
+  output_filename TEXT,
+  file_size INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
+  profile_json TEXT NOT NULL,
+  validation_json TEXT NOT NULL DEFAULT '{}',
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  error_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_render_outputs_project_id ON render_outputs(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_render_outputs_job_id ON render_outputs(job_id);
+"""
+
+
+_SCHEMA_V6_SQL = """
+CREATE TABLE IF NOT EXISTS overlays (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  overlay_type TEXT NOT NULL CHECK (overlay_type IN ('title', 'lower_third', 'motion_graphic', 'caption')),
+  template TEXT NOT NULL,
+  start_ms INTEGER NOT NULL CHECK (start_ms >= 0),
+  duration_ms INTEGER NOT NULL CHECK (duration_ms > 0),
+  layer_index INTEGER NOT NULL DEFAULT 0,
+  spec_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_overlays_project_id ON overlays(project_id, layer_index ASC, start_ms ASC);
+"""
+
+
+_SCHEMA_V7_SQL = """
+CREATE TABLE IF NOT EXISTS qa_reports (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  render_job_id TEXT NOT NULL,
+  export_id TEXT NOT NULL REFERENCES render_outputs(id) ON DELETE CASCADE,
+  overall_status TEXT NOT NULL CHECK (overall_status IN ('passed', 'passed_with_warnings', 'failed', 'inconclusive')),
+  overall_score REAL,
+  summary TEXT NOT NULL DEFAULT '',
+  report_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS qa_findings (
+  id TEXT PRIMARY KEY,
+  report_id TEXT NOT NULL REFERENCES qa_reports(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'error')),
+  code TEXT NOT NULL,
+  message TEXT NOT NULL,
+  start_ms INTEGER,
+  end_ms INTEGER,
+  recommended_action TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qa_reports_project_id ON qa_reports(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_qa_reports_export_id ON qa_reports(export_id);
+CREATE INDEX IF NOT EXISTS idx_qa_findings_report_id ON qa_findings(report_id);
+"""
+
+
+_SCHEMA_V8_SQL = """
+CREATE TABLE IF NOT EXISTS audio_ducking_settings (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  duck_amount_db REAL NOT NULL DEFAULT -10.0,
+  attack_ms INTEGER NOT NULL DEFAULT 150,
+  release_ms INTEGER NOT NULL DEFAULT 450,
+  regions_json TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL
+);
+"""
+
+
 def init_db(db_path: Path | None = None) -> None:
     with _init_lock:
         config.ensure_data_dirs()
@@ -296,6 +410,61 @@ def init_db(db_path: Path | None = None) -> None:
                 conn.executescript(_SCHEMA_V3_SQL)
                 conn.execute(
                     "INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)",
+                    (utc_now(),),
+                )
+
+            # Safe, additive migration v3 -> v4 (preserves all existing Phase 2-4 data)
+            v4_row = conn.execute(
+                "SELECT version FROM schema_migrations WHERE version = 4"
+            ).fetchone()
+            if not v4_row:
+                conn.executescript(_SCHEMA_V4_SQL)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)",
+                    (utc_now(),),
+                )
+
+            # Safe, additive migration v4 -> v5 (preserves all existing Phase 2-5 data)
+            v5_row = conn.execute(
+                "SELECT version FROM schema_migrations WHERE version = 5"
+            ).fetchone()
+            if not v5_row:
+                conn.executescript(_SCHEMA_V5_SQL)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)",
+                    (utc_now(),),
+                )
+
+            # Safe, additive migration v5 -> v6 (preserves all existing Phase 2-6 data)
+            v6_row = conn.execute(
+                "SELECT version FROM schema_migrations WHERE version = 6"
+            ).fetchone()
+            if not v6_row:
+                conn.executescript(_SCHEMA_V6_SQL)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (6, ?)",
+                    (utc_now(),),
+                )
+
+            # Safe, additive migration v6 -> v7 (preserves all existing Phase 2-7 data)
+            v7_row = conn.execute(
+                "SELECT version FROM schema_migrations WHERE version = 7"
+            ).fetchone()
+            if not v7_row:
+                conn.executescript(_SCHEMA_V7_SQL)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (7, ?)",
+                    (utc_now(),),
+                )
+
+            # Safe, additive migration v7 -> v8 (preserves all existing Phase 2-9 data)
+            v8_row = conn.execute(
+                "SELECT version FROM schema_migrations WHERE version = 8"
+            ).fetchone()
+            if not v8_row:
+                conn.executescript(_SCHEMA_V8_SQL)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (8, ?)",
                     (utc_now(),),
                 )
 

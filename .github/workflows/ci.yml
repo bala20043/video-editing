@@ -1,0 +1,89 @@
+name: FrameLab CI
+
+on:
+  push:
+    branches: ["main", "feature/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  backend-tests:
+    name: Backend Tests (Python 3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg and Tamil fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install \
+            fastapi==0.168.4 \
+            uvicorn==0.58.0 \
+            pydantic==2.14.4 \
+            python-multipart==0.0.37 \
+            httpx==0.28.1 \
+            pillow==13.0.0 \
+            numpy==2.5.5 \
+            soundfile==0.14.0 \
+            librosa==1.0.1
+
+      - name: Compile-check Python sources
+        run: python -m compileall -q app desktop_entry.py
+
+      - name: Run backend regression tests
+        run: |
+          python - <<'PY'
+          import sys, unittest
+          suite = unittest.defaultTestLoader.discover("tests", pattern="test_phase*.py")
+          # Exclude browser-dependent Remotion render test on headless CI without Chromium
+          filtered = unittest.TestSuite()
+          def collect(item):
+              if isinstance(item, unittest.TestSuite):
+                  for sub in item:
+                      collect(sub)
+              elif "test_phase7_remotion_integration" not in item.id():
+                  filtered.addTest(item)
+          collect(suite)
+          res = unittest.TextTestRunner(verbosity=2).run(filtered)
+          sys.exit(0 if res.wasSuccessful() else 1)
+          PY
+
+  frontend-and-desktop:
+    name: Frontend & Desktop Checks (Node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck frontend
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Run frontend unit tests
+        run: node --test frontend/tests/timelineMath.test.mjs
+
+      - name: Build frontend production bundle
+        working-directory: frontend
+        run: npm run build
+
+      - name: Run Electron lifecycle unit tests
+        working-directory: desktop
+        run: npm test

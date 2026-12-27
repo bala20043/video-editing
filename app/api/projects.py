@@ -164,16 +164,28 @@ def save_timeline(project_id: str, body: TimelineSaveRequest):
 
 @router.post("/{project_id}/timeline/undo")
 def timeline_undo_contract(project_id: str):
+    from app.engines.timeline.edit_operations import HistoryBoundaryError
+    from app.engines.timeline.timeline_manager import undo_timeline
+
     with get_conn() as conn:
         _require_project(conn, project_id)
-    raise HTTPException(status_code=501, detail="Timeline Undo history engine is scheduled for Phase 5.")
+    try:
+        return undo_timeline(project_id)
+    except HistoryBoundaryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/{project_id}/timeline/redo")
 def timeline_redo_contract(project_id: str):
+    from app.engines.timeline.edit_operations import HistoryBoundaryError
+    from app.engines.timeline.timeline_manager import redo_timeline
+
     with get_conn() as conn:
         _require_project(conn, project_id)
-    raise HTTPException(status_code=501, detail="Timeline Redo history engine is scheduled for Phase 5.")
+    try:
+        return redo_timeline(project_id)
+    except HistoryBoundaryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/{project_id}/edit-plan")

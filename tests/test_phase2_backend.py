@@ -318,9 +318,9 @@ class TestPhase2Backend(unittest.TestCase):
         self.assertEqual(r_plan.json().get("status"), "not_generated")
         self.assertIn("segments", r_plan.json())
 
-        # Undo / Redo contracts return 501 (not yet implemented)
-        self.assertEqual(self.client.post(f"/api/v1/projects/{pid}/timeline/undo").status_code, 501)
-        self.assertEqual(self.client.post(f"/api/v1/projects/{pid}/timeline/redo").status_code, 501)
+        # Undo / Redo contracts now wired to real persistent engine (409 at empty history boundary)
+        self.assertEqual(self.client.post(f"/api/v1/projects/{pid}/timeline/undo").status_code, 409)
+        self.assertEqual(self.client.post(f"/api/v1/projects/{pid}/timeline/redo").status_code, 409)
 
     def test_07_reference_analysis_job_and_sse(self) -> None:
         proj = self._create_project("Ref Job Test")

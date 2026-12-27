@@ -164,12 +164,63 @@ def approve_run(run_id: str, decision: str, note: str = "") -> dict[str, Any] | 
         row = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (rid,)).fetchone()
         if not row:
             return None
-        new_status = "completed" if decision == "approved" else "cancelled"
+        current_status = row["status"]
+        plan_steps = json.loads(row["plan_json"] or "[]")
+        job_id = row["job_id"] or ""
+
+    if decision != "approved":
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE agent_runs SET approval_status = 'rejected', status = 'cancelled', completed_at = ?, updated_at = ? WHERE id = ?",
+                (utc_now(), utc_now(), rid),
+            )
+        record_event(rid, "approval_decision", "cancelled", f"User rejected run. {note}".strip())
+        return get_run(rid)
+
+    # If the run was awaiting approval with planned steps, execute ONLY now after explicit approval
+    if current_status == "awaiting_approval" and plan_steps:
+        from app.agent.tool_executor import execute_registered_tool
+
+        summaries: list[str] = []
+        try:
+            for step in plan_steps:
+                tname = step.get("tool_name", "")
+                desc = step.get("description", tname)
+                args = step.get("arguments") or {}
+                record_event(rid, "tool_started", tname, f"Executing approved tool '{tname}': {desc}")
+                exec_id, out = execute_registered_tool(
+                    run_id=rid,
+                    tool_name=tname,
+                    description=desc,
+                    raw_arguments=args,
+                    exec_ctx={"job_id": job_id},
+                )
+                summaries.append(str(out.get("summary") or f"Completed {tname}."))
+                record_event(rid, "tool_completed", tname, summaries[-1], {"tool_execution_id": exec_id})
+
+            final_summary = "Approved and applied: " + " | ".join(summaries)
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE agent_runs SET approval_status = 'approved', status = 'completed', result_summary = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                    (final_summary, utc_now(), utc_now(), rid),
+                )
+            record_event(rid, "completed", "completed", final_summary)
+        except Exception as exc:
+            err = str(exc)[:1000]
+            with get_conn() as conn:
+                conn.execute(
+                    "UPDATE agent_runs SET approval_status = 'approved', status = 'failed', error_message = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                    (err, utc_now(), utc_now(), rid),
+                )
+            record_event(rid, "failed", "failed", f"Approved execution failed: {err}")
+        return get_run(rid)
+
+    with get_conn() as conn:
         conn.execute(
-            "UPDATE agent_runs SET approval_status = ?, status = ?, updated_at = ? WHERE id = ?",
-            (decision, new_status, utc_now(), rid),
+            "UPDATE agent_runs SET approval_status = 'approved', status = 'completed', updated_at = ? WHERE id = ?",
+            (utc_now(), rid),
         )
-    record_event(rid, "approval_decision", new_status, f"User marked run as '{decision}'. {note}".strip())
+    record_event(rid, "approval_decision", "completed", f"User marked run as 'approved'. {note}".strip())
     return get_run(rid)
 
 

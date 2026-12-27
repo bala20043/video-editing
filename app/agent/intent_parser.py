@@ -44,6 +44,23 @@ def parse_intent(instruction: str) -> ParsedIntent:
             notes="User asked to explain the current editing decision plan.",
         )
 
+    if any(k in low for k in ("generate timeline", "build timeline", "apply plan", "plan to timeline", "populate timeline")):
+        return ParsedIntent(
+            intent="generate_timeline",
+            instruction=text,
+            editing_objective=hints["objective"],
+            execution_mode=mode,
+            notes="Timeline mutation requested from editing plan; requires explicit approval.",
+        )
+
+    if any(k in low for k in ("inspect timeline", "show timeline", "get timeline", "view timeline", "timeline status")):
+        return ParsedIntent(
+            intent="inspect_timeline",
+            instruction=text,
+            execution_mode=mode,
+            notes="Read-only timeline inspection requested.",
+        )
+
     if any(k in low for k in ("list asset", "what video", "what file", "show media", "inspect asset", "metadata")):
         return ParsedIntent(
             intent="inspect_assets",

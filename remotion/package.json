@@ -1,0 +1,22 @@
+{
+  "name": "framelab-remotion-overlays",
+  "version": "7.0.0",
+  "private": true,
+  "description": "Transparent kinetic overlay renderer for FrameLab AI Video Editor",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "render:overlay": "node src/render/render_cli.mjs"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.242",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.242"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "typescript": "5.7.2"
+  }
+}
+

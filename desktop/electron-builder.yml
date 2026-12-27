@@ -1,0 +1,43 @@
+appId: com.framelab.videoeditor
+productName: FrameLab
+copyright: Copyright © 2026 FrameLab
+
+directories:
+  output: release
+
+files:
+  - main.cjs
+  - preload.cjs
+  - backend-lifecycle.cjs
+  - package.json
+
+extraResources:
+  - from: ../frontend/dist
+    to: frontend/dist
+  - from: ../dist/FrameLabBackend
+    to: backend
+  - from: ../remotion/src
+    to: remotion/src
+  - from: ../remotion/package.json
+    to: remotion/package.json
+  - from: ../remotion/node_modules
+    to: remotion/node_modules
+    filter:
+      - "**/*"
+      - "!.cache/**"
+      - "!typescript/**"
+      - "!@types/**"
+
+win:
+  target:
+    - nsis
+  signAndEditExecutable: false
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: FrameLab
+  deleteAppDataOnUninstall: false
+

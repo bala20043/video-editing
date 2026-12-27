@@ -39,7 +39,7 @@ DEFAULT_CORS_ORIGINS: list[str] = [
     "http://localhost:8000",
 ]
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 8
 
 
 def ensure_data_dirs() -> None:

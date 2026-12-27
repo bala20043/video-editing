@@ -53,6 +53,33 @@ def build_execution_plan(
             )
         return steps
 
+    if intent.intent == "inspect_timeline":
+        steps.append(
+            PlanStep(
+                step_index=idx,
+                tool_name="inspect_timeline",
+                description="Inspect current multitrack timeline tracks, clips, and duration.",
+                arguments={"project_id": pid},
+                permission="read_only",
+                requires_approval=False,
+            )
+        )
+        return steps
+
+    if intent.intent == "generate_timeline":
+        if editing_plans:
+            steps.append(
+                PlanStep(
+                    step_index=idx,
+                    tool_name="generate_timeline_from_editing_plan",
+                    description=f"Populate timeline from editing plan '{editing_plans[0]['title']}'.",
+                    arguments={"project_id": pid, "plan_id": editing_plans[0]["id"], "clear_existing_clips": True},
+                    permission="state_modifying",
+                    requires_approval=True,
+                )
+            )
+        return steps
+
     if intent.intent == "explain_plan":
         if editing_plans:
             steps.append(
