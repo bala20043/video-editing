@@ -24,3 +24,14 @@ release/
 *.wav
 *.mp3
 projects/
+
+# Python cache & local virtual environment
+__pycache__/
+*.py[cod]
+.venv/
+
+# Preserved local models, workspace, runtime data & agent skills
+models/
+workspace/
+data/
+.agents/
